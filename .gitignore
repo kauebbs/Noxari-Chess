@@ -1,0 +1,10 @@
+# Dependências e builds (cada pasta instala as suas com npm install)
+node_modules/
+dist/
+.expo/
+web-build/
+
+# Arquivos locais
+_to_delete/
+*.log
+.DS_Store

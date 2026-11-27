@@ -1,0 +1,16 @@
+{
+  "name": "noxari-web",
+  "version": "2.0.0",
+  "description": "Versão web do Noxari Chess (o mesmo app do Android, rodando no navegador)",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "build": "npm --prefix ../noxari-app run web:build",
+    "start": "node server.js",
+    "web": "npm run build && npm start",
+    "deploy": "npm --prefix ../noxari-app run web:deploy"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}

@@ -1,157 +1,109 @@
-# Chess Analyzer
+# Noxari Chess
 
-Aplicação web para análise de partidas de xadrez a partir de arquivos ou textos no formato PGN. O projeto utiliza o mecanismo **Stockfish** para avaliar posições e apresenta estatísticas que ajudam a identificar os principais momentos da partida, os acertos e os erros de cada jogador.
+App de xadrez para **Android e navegador** (antes chamado Chess Analyzer). Joga contra bots com
+personalidade, enfrenta amigos online, organiza torneios e analisa partidas com o **Stockfish 19**,
+com um professor (a capivara) explicando cada lance.
+
+A versão web e a versão Android são **o mesmo app**, feito com Expo / React Native. Como as duas usam
+o mesmo projeto Firebase, elas se conectam: quem está no navegador entra nas mesmas salas, convites e
+torneios de quem está no celular.
 
 ## Funcionalidades
 
-- Importação e leitura de partidas no formato PGN.
-- Identificação da abertura jogada, com nome e código ECO.
-- Avaliação das posições utilizando o Stockfish.
-- Classificação dos lances, incluindo melhor lance, excelente, bom, imprecisão, erro e erro grave.
-- Cálculo da precisão de cada jogador e estimativa de rating.
-- Relatório com estatísticas individuais de brancas e negras.
-- Tabuleiro interativo para navegar pelos lances da partida.
-- Gráfico de avaliação da partida.
-- Indicação do melhor lance sugerido pelo mecanismo.
-- Criação e avaliação de variantes diretamente no tabuleiro.
+- **Análise de partidas** com Stockfish 19, rodando no próprio aparelho ou navegador (sem servidor).
+  - Importação por PGN ou direto do **Chess.com** e do **Lichess** pelo nome de usuário.
+  - Classificação de cada lance: brilhante, ótimo, melhor, excelente, bom, livro, imprecisão, erro,
+    chance perdida e capivarada.
+  - Precisão e rating estimado de cada jogador, gráfico de avaliação e momentos-chave.
+  - Revisão lance a lance com o professor explicando o que aconteceu.
+  - Variantes livres no tabuleiro, com avaliação do motor.
+- **Jogar contra bots** de vários níveis, cada um com personalidade e chat.
+- **Torneios** contra bots e online, com séries melhor de 3 e melhor de 5.
+- **Jogo online** com amigos por código ou link de convite, inclusive séries e torneios.
+- **Treino de aberturas** a partir de um repertório.
+- **IA local opcional** (só Android, build de desenvolvimento) para dar mais personalidade aos bots e
+  ao professor, e voz para os comentários.
+- Temas claro e escuro, vários tabuleiros e conjuntos de peças.
 
-## Tecnologias utilizadas
-
-### Backend
-- Node.js
-- Express
-- chess.js
-- Stockfish
-
-### Interface
-- HTML, CSS e JavaScript
-- Tailwind CSS
-- jQuery
-- chessboard.js
-- Chart.js
-
-Parte das bibliotecas utilizadas pela interface é carregada por CDN.
-
-## Requisitos
-
-Antes de executar o projeto, tenha instalado:
-
-- [Node.js](https://nodejs.org/) (com npm).
-- [Stockfish](https://stockfishchess.org/), compatível com seu sistema operacional.
-
-O executável do Stockfish deve estar dentro da pasta `engine`, na raiz do projeto:
-
-- Windows: `engine/stockfish.exe`
-- Linux e macOS: `engine/stockfish`
-
-No Linux ou macOS, verifique também se o executável possui permissão de execução.
-
-## Instalação e execução
-
-1. Clone o repositório:
-
-   ```bash
-   git clone https://github.com/kauebbs/Chess-Analyzer.git
-   ```
-
-2. Entre na pasta do projeto:
-
-   ```bash
-   cd Chess-Analyzer
-   ```
-
-3. Instale as dependências:
-
-   ```bash
-   npm install
-   ```
-
-4. Coloque o executável do Stockfish na pasta `engine`.
-
-5. Inicie o servidor:
-
-   ```bash
-   npm start
-   ```
-
-6. Acesse a aplicação:
-
-   ```text
-   http://localhost:3000
-   ```
-
-A porta padrão é `3000`. É possível definir outra porta por meio da variável de ambiente `PORT`.
-
-## Como utilizar
-
-1. Abra a aplicação no navegador.
-2. Insira uma partida no formato PGN pela opção de análise.
-3. Selecione a profundidade de análise disponível na interface.
-4. Inicie a análise e aguarde o processamento do Stockfish.
-5. Consulte o relatório dos jogadores, a classificação dos lances e o gráfico de avaliação.
-6. Navegue pelos lances para acompanhar as posições no tabuleiro.
-7. Para explorar alternativas, faça movimentos no tabuleiro e consulte a avaliação da variante.
-
-## API
-
-O servidor disponibiliza duas rotas principais:
-
-### `POST /api/analyze`
-
-Analisa uma partida completa a partir de um PGN.
-
-Exemplo de requisição:
-
-```json
-{
-  "pgn": "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6",
-  "depth": 12
-}
-```
-
-A resposta contém informações sobre os jogadores, precisão, estimativa de rating, abertura identificada, avaliação inicial e classificação de cada lance.
-
-### `POST /api/evaluate`
-
-Avalia uma posição específica do tabuleiro a partir de uma FEN.
-
-Exemplo de requisição:
-
-```json
-{
-  "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-  "depth": 12
-}
-```
-
-A resposta inclui a avaliação da posição, possível mate, melhor lance e linha principal encontrada pelo Stockfish.
-
-## Estrutura principal
+## Estrutura do repositório
 
 ```text
 Chess-Analyzer/
-├── engine/
-│   └── stockfish(.exe)
-├── public/
-│   └── index.html
-├── server.js
-├── package.json
-└── package-lock.json
+├── noxari-app/        App (Android + web): todo o código fica aqui
+│   ├── App.tsx
+│   ├── src/           telas, componentes, motor, online, IA
+│   ├── public/engine/ Stockfish 19 (WebAssembly) usado na versão web
+│   ├── firebase/      regras do banco de dados
+│   ├── ONLINE.md      como funciona o jogo online e a publicação da versão web
+│   └── IA-LOCAL.md    como gerar o build Android com IA local
+└── noxari-web/        Servidor local da versão web (serve o build do app)
+    └── server.js
 ```
 
-O executável do Stockfish deve ser adicionado localmente à pasta `engine`.
+## Requisitos
+
+- [Node.js](https://nodejs.org/) 22 ou mais novo (com npm).
+- Para o Android: conta no [Expo](https://expo.dev/) e o EAS CLI (`npm install -g eas-cli`).
+
+## Rodar no navegador
+
+```bash
+cd noxari-app
+npm install
+
+cd ../noxari-web
+npm install
+npm run web
+```
+
+`npm run web` gera a versão web do app e abre o servidor em <http://localhost:3000>.
+Para usar outra porta, defina a variável `PORT`.
+
+Durante o desenvolvimento, dá para usar também `npx expo start --web` dentro de `noxari-app`, que
+recarrega sozinho a cada mudança.
+
+## Publicar na internet
+
+A versão web é publicada no Firebase Hosting, no mesmo projeto usado pelo jogo online:
+
+```bash
+cd noxari-app
+npx firebase-tools login     # só na primeira vez
+npm run web:deploy
+```
+
+O site fica em `https://chess-analyzer-571ad.web.app`. Detalhes (incluindo como fazer os convites
+saírem com esse link) estão em [`noxari-app/ONLINE.md`](noxari-app/ONLINE.md).
+
+## Rodar no Android
+
+```bash
+cd noxari-app
+npm install
+eas build --profile development --platform android   # gera o APK de desenvolvimento
+npx expo start                                       # liga o app instalado ao seu PC
+```
+
+O passo a passo completo, com a IA local, está em [`noxari-app/IA-LOCAL.md`](noxari-app/IA-LOCAL.md).
+
+## Tecnologias
+
+- Expo SDK 58, React Native 0.88 e TypeScript
+- react-native-web (versão web)
+- Stockfish 19 (stockfish.js, WebAssembly)
+- chess.js
+- Firebase (login anônimo e Realtime Database)
+- llama.rn (IA local opcional no Android)
 
 ## Observações
 
-- A análise depende da disponibilidade e da execução correta do Stockfish.
-- A profundidade de análise influencia o tempo de processamento e a qualidade da avaliação.
-- A estimativa de rating e os índices de precisão são métricas calculadas pelo projeto; não representam uma classificação oficial de plataformas de xadrez.
-- O desempenho pode variar conforme o hardware e a profundidade selecionada.
+- Precisão e rating estimado são calculados pelo próprio app e não são classificações oficiais.
+- O histórico e as configurações ficam salvos em cada aparelho ou navegador. O que é compartilhado
+  entre web e Android são as partidas online, os convites e os torneios.
+- A IA local não roda no navegador; lá os bots e o professor usam as falas prontas do app.
 
 ## Autor
 
 Desenvolvido por [kauebbs](https://github.com/kauebbs).
-
-## Repositório
 
 [github.com/kauebbs/Chess-Analyzer](https://github.com/kauebbs/Chess-Analyzer)
