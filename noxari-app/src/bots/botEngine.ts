@@ -4,6 +4,7 @@ import type { EvalData } from '../utils/moveClassifier';
 import { botAcceptsDraw, botWantsDraw, pickMove, searchFor } from './botPlayer';
 import { localPgn, LocalEndReason, ruleResult } from '../play/gameRules';
 import type { GameResult } from '../play/tournament';
+import { bookMove, findRosterBot } from './roster';
 
 export interface BotThought {
   move: string | null;
@@ -11,8 +12,11 @@ export interface BotThought {
 }
 
 export interface BotEngine {
-  /** Lance do bot nessa posição. `fast` pensa menos (simulação de bot x bot). */
-  think: (fen: string, rating: number, fast?: boolean) => Promise<BotThought>;
+  /**
+   * Lance do bot nessa posição. `fast` pensa menos (simulação de bot x bot). `book` = lance do
+   * repertório do bot (a mania dele): o motor ainda avalia a posição, mas o bot joga o lance de livro.
+   */
+  think: (fen: string, rating: number, fast?: boolean, book?: string | null) => Promise<BotThought>;
 }
 
 const THINK_TIMEOUT_MS = 10000;
@@ -24,22 +28,23 @@ const THINK_TIMEOUT_MS = 10000;
 export function createBotEngine(getHandle: () => StockfishHandle | null): BotEngine {
   let queue: Promise<unknown> = Promise.resolve();
 
-  const think = (fen: string, rating: number, fast = false) => {
+  const think = (fen: string, rating: number, fast = false, book: string | null = null) => {
     const run = async (): Promise<BotThought> => {
       const handle = getHandle();
-      if (!handle) return { move: pickMove(fen, null, rating), ev: null };
+      if (!handle) return { move: book ?? pickMove(fen, null, rating), ev: null };
       let ev: EvalData | null = null;
       let timer: ReturnType<typeof setTimeout> | null = null;
       const timeout = new Promise<'timeout'>((resolve) => {
         timer = setTimeout(() => resolve('timeout'), THINK_TIMEOUT_MS);
       });
-      const done = handle.analyzePositions([fen], searchFor(rating, fast), (_, data) => {
+      // Lance de livro: só uma olhada rápida na posição (para a barra de avaliação e os comentários)
+      const done = handle.analyzePositions([fen], searchFor(rating, fast || !!book), (_, data) => {
         ev = data;
       });
       const outcome = await Promise.race([done, timeout]);
       if (timer) clearTimeout(timer);
       if (outcome === 'timeout') handle.cancelReview();
-      return { move: pickMove(fen, ev, rating), ev };
+      return { move: book ?? pickMove(fen, ev, rating), ev };
     };
     const p = queue.then(run, run);
     queue = p.catch(() => null);
@@ -52,6 +57,8 @@ export function createBotEngine(getHandle: () => StockfishHandle | null): BotEng
 export interface SimSide {
   name: string;
   rating: number;
+  /** Bot do elenco (repertório próprio). Sem isso, procura pelo nome. */
+  botId?: string;
 }
 
 export interface SimResult {
@@ -83,7 +90,9 @@ export async function simulateGame(
     }
     const turn = chess.turn();
     const side = turn === 'w' ? white : black;
-    const { move, ev } = await engine.think(chess.fen(), side.rating, true);
+    const rb = findRosterBot(side);
+    const book = rb ? bookMove(rb, turn, moves) : null;
+    const { move, ev } = await engine.think(chess.fen(), side.rating, true, book);
 
     // Desistência: avaliação muito ruim para quem joga por 3 lances seguidos
     if (ev && moves.length > 30 && side.rating >= 1000) {

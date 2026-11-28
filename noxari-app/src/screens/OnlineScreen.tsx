@@ -16,6 +16,9 @@ import { BoardView } from '../components/BoardView';
 import { Icon, IconName } from '../components/Icon';
 import { MoveList } from '../components/MoveList';
 import { Piece } from '../components/Piece';
+import { ShareCardSheet } from '../components/ShareCard';
+import { MoveTable } from '../components/MoveTable';
+import { useDesktop } from '../layout';
 import { Celebration, CelebrationEvent } from '../components/Celebration';
 import { BOARD_THEMES, colors, fonts, themed } from '../theme';
 import { isFirebaseConfigured } from '../config/firebase';
@@ -268,6 +271,7 @@ export function OnlineScreen({
 
   // ---------- Estado da partida ----------
   const me = game && uid ? myColor(game, uid) : null;
+  const [shareOpen, setShareOpen] = useState(false);
   const shownMoves = useMemo(() => {
     const base = game?.moves ?? '';
     return pending ? (base ? `${base} ${pending}` : pending) : base;
@@ -325,8 +329,8 @@ export function OnlineScreen({
     const showFinal = celebrationAllowed(anim, final.type);
     if (game.reason === 'checkmate' && anim.celebrateCheckmate) {
       const king = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn())?.square;
-      setCelebration({ id, type: 'checkmate', square: king ?? 'e1' });
-      if (showFinal) setTimeout(() => setCelebration(final), 1500);
+      setCelebration({ id, type: 'checkmate', square: king ?? 'e1', loser: chess.turn() });
+      if (showFinal) setTimeout(() => setCelebration(final), 1800);
     } else if (showFinal) {
       setCelebration(final);
     }
@@ -419,7 +423,10 @@ export function OnlineScreen({
   // ---------- Layout ----------
   // Tabuleiro de ponta a ponta (múltiplo de 8); encolhe em telas baixas ou largas
   const reserved = 270 + insets.top + insets.bottom;
-  const boardSize = Math.max(232, Math.floor(Math.min(width, height - reserved, 640) / 8) * 8);
+  const desktop = useDesktop();
+  const boardSize = desktop
+    ? Math.max(320, Math.floor(Math.min(height - 190 - insets.top - insets.bottom, width - 420 - 80, 880) / 8) * 8)
+    : Math.max(232, Math.floor(Math.min(width, height - reserved, 640) / 8) * 8);
   const panelWidth = Math.min(width, 640);
   const boardFlipped = (me === 'b') !== flipped;
   const opponentColor: Color = boardFlipped ? 'w' : 'b';
@@ -697,225 +704,280 @@ export function OnlineScreen({
     return { text: `VITÓRIA DE ${(seatOf(winner)?.name ?? '').toUpperCase()} · ${reason}`, tone: 'neutral' as const };
   })();
 
-  return (
-    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      <View style={[styles.column, { width: panelWidth }]}>
-        <View style={styles.topBar}>
-          <IconBtn name="home" label="Menu principal" onPress={onOpenMenu} />
-          <Pressable onPress={shareInvite} style={({ pressed }) => [styles.roomChip, pressed && { opacity: 0.7 }]}>
-            {!me && (
-              <View style={styles.watchChip}>
-                <Icon name="eye" size={12} color={colors.onRed} strokeWidth={2.2} />
-                <Text style={styles.watchChipText}>ASSISTINDO</Text>
-              </View>
-            )}
-            <Text style={styles.roomLabel}>{game.tournament ? 'TORNEIO' : game.series ? `MD${game.series.bestOf} · JOGO ${game.series.game}` : 'SALA'}</Text>
-            <Text style={styles.roomText}>{game.code}</Text>
-            {game.clock && (
-              <Text style={styles.roomLabel}>
-                · {game.clock.initial / 60000}+{game.clock.increment / 1000}
-              </Text>
-            )}
-            {watchers > 0 && (
-              <Text style={styles.roomLabel}>
-                · <Icon name="eye" size={11} color={colors.textDim} /> {watchers}
-              </Text>
-            )}
-          </Pressable>
-          <IconBtn name="flip" label="Girar tabuleiro" onPress={() => setFlipped((f) => !f)} />
-        </View>
-
-        <View style={styles.middle}>
-          {series && game.white && game.black && (
-            <View style={styles.seriesStrip}>
-              <Text style={styles.seriesName} numberOfLines={1}>
-                {game.white.name}
-              </Text>
-              <Text style={styles.seriesScore}>
-                {fmtPts(series.score[game.white.uid] ?? 0)} – {fmtPts(series.score[game.black.uid] ?? 0)}
-              </Text>
-              <Text style={[styles.seriesName, { textAlign: 'right' }]} numberOfLines={1}>
-                {game.black.name}
-              </Text>
-            </View>
-          )}
-          <PlayerCard
-            name={seatOf(opponentColor)?.name ?? '—'}
-            color={opponentColor}
-            isMe={me === opponentColor}
-            online={isOnline(opponentColor)}
-            time={times ? times[opponentColor] : null}
-            active={playing && turn === opponentColor}
-            fen={chess.fen()}
-            pieceSet={prefs.pieceSet}
-          />
-          <View style={{ width: boardSize, height: boardSize, alignSelf: 'center' }}>
-            <BoardView
-              fen={chess.fen()}
-              size={boardSize}
-              onMove={onMove}
-              lastMove={lastMove}
-              flipped={boardFlipped}
-              theme={theme}
-              pieceSet={prefs.pieceSet}
-              interactive={!!myTurn}
-              animation={prefs.animation}
-            />
-            <Celebration
-              event={visible ? celebration : null}
-              size={boardSize}
-              flipped={boardFlipped}
-              intensity={prefs.animation.intensity}
-              pieceSet={prefs.pieceSet}
-              onDone={(id) => setCelebration((c) => (c?.id === id ? null : c))}
-            />
+  // Partes da tela (coluna no celular; tabuleiro + painel no computador)
+  const topBarEl = (
+    <View style={styles.topBar}>
+      <IconBtn name="home" label="Menu principal" onPress={onOpenMenu} />
+      <Pressable onPress={shareInvite} style={({ pressed }) => [styles.roomChip, pressed && { opacity: 0.7 }]}>
+        {!me && (
+          <View style={styles.watchChip}>
+            <Icon name="eye" size={12} color={colors.onRed} strokeWidth={2.2} />
+            <Text style={styles.watchChipText}>ASSISTINDO</Text>
           </View>
-          <PlayerCard
-            name={seatOf(bottomColor)?.name ?? '—'}
-            color={bottomColor}
-            isMe={me === bottomColor}
-            online={isOnline(bottomColor)}
-            time={times ? times[bottomColor] : null}
-            active={playing && turn === bottomColor}
-            fen={chess.fen()}
-            pieceSet={prefs.pieceSet}
-          />
-
-          {opponentOffersDraw ? (
-            <View style={[styles.banner, styles.bannerNeutral, styles.drawRow]}>
-              <Text style={[styles.bannerText, { flex: 1 }]}>{(seatOf(game.drawOffer!)?.name ?? 'Adversário').toUpperCase()} OFERECEU EMPATE</Text>
-              <Pressable onPress={() => answerDraw(game.code, true)} style={[styles.smallBtn, { backgroundColor: colors.mintDark }]}>
-                <Text style={styles.smallBtnText}>ACEITAR</Text>
-              </Pressable>
-              <Pressable onPress={() => answerDraw(game.code, false)} style={styles.smallBtn}>
-                <Text style={styles.smallBtnText}>RECUSAR</Text>
-              </Pressable>
-            </View>
-          ) : banner ? (
-            <View
-              style={[
-                styles.banner,
-                banner.tone === 'good' ? styles.bannerGood : banner.tone === 'bad' ? styles.bannerBad : styles.bannerNeutral,
-              ]}
+        )}
+        <Text style={styles.roomLabel}>{game.tournament ? 'TORNEIO' : game.series ? `MD${game.series.bestOf} · JOGO ${game.series.game}` : 'SALA'}</Text>
+        <Text style={styles.roomText}>{game.code}</Text>
+        {game.clock && (
+          <Text style={styles.roomLabel}>
+            · {game.clock.initial / 60000}+{game.clock.increment / 1000}
+          </Text>
+        )}
+        {watchers > 0 && (
+          <Text style={styles.roomLabel}>
+            · <Icon name="eye" size={11} color={colors.textDim} /> {watchers}
+          </Text>
+        )}
+      </Pressable>
+      <IconBtn name="flip" label="Girar tabuleiro" onPress={() => setFlipped((f) => !f)} />
+    </View>
+  );
+  const seriesEl = (
+    <>
+    {series && game.white && game.black && (
+      <View style={styles.seriesStrip}>
+        <Text style={styles.seriesName} numberOfLines={1}>
+          {game.white.name}
+        </Text>
+        <Text style={styles.seriesScore}>
+          {fmtPts(series.score[game.white.uid] ?? 0)} – {fmtPts(series.score[game.black.uid] ?? 0)}
+        </Text>
+        <Text style={[styles.seriesName, { textAlign: 'right' }]} numberOfLines={1}>
+          {game.black.name}
+        </Text>
+      </View>
+    )}
+    </>
+  );
+  const boardEl = (
+    <>
+    <PlayerCard
+      name={seatOf(opponentColor)?.name ?? '—'}
+      color={opponentColor}
+      isMe={me === opponentColor}
+      online={isOnline(opponentColor)}
+      time={times ? times[opponentColor] : null}
+      active={playing && turn === opponentColor}
+      fen={chess.fen()}
+      pieceSet={prefs.pieceSet}
+    />
+    <View style={{ width: boardSize, height: boardSize, alignSelf: 'center' }}>
+      <BoardView
+        fen={chess.fen()}
+        size={boardSize}
+        onMove={onMove}
+        lastMove={lastMove}
+        flipped={boardFlipped}
+        theme={theme}
+        pieceSet={prefs.pieceSet}
+        interactive={!!myTurn}
+        animation={prefs.animation}
+      />
+      <Celebration
+        event={visible ? celebration : null}
+        size={boardSize}
+        flipped={boardFlipped}
+        intensity={prefs.animation.intensity}
+        pieceSet={prefs.pieceSet}
+        onDone={(id) => setCelebration((c) => (c?.id === id ? null : c))}
+      />
+    </View>
+    <PlayerCard
+      name={seatOf(bottomColor)?.name ?? '—'}
+      color={bottomColor}
+      isMe={me === bottomColor}
+      online={isOnline(bottomColor)}
+      time={times ? times[bottomColor] : null}
+      active={playing && turn === bottomColor}
+      fen={chess.fen()}
+      pieceSet={prefs.pieceSet}
+    />
+    </>
+  );
+  const bannerEl = (
+    <>
+    {opponentOffersDraw ? (
+      <View style={[styles.banner, styles.bannerNeutral, styles.drawRow]}>
+        <Text style={[styles.bannerText, { flex: 1 }]}>{(seatOf(game.drawOffer!)?.name ?? 'Adversário').toUpperCase()} OFERECEU EMPATE</Text>
+        <Pressable onPress={() => answerDraw(game.code, true)} style={[styles.smallBtn, { backgroundColor: colors.mintDark }]}>
+          <Text style={styles.smallBtnText}>ACEITAR</Text>
+        </Pressable>
+        <Pressable onPress={() => answerDraw(game.code, false)} style={styles.smallBtn}>
+          <Text style={styles.smallBtnText}>RECUSAR</Text>
+        </Pressable>
+      </View>
+    ) : banner ? (
+      <View
+        style={[
+          styles.banner,
+          banner.tone === 'good' ? styles.bannerGood : banner.tone === 'bad' ? styles.bannerBad : styles.bannerNeutral,
+        ]}
+      >
+        <View style={styles.drawRow}>
+          <Text
+            style={[styles.bannerText, { flex: 1 }, banner.tone === 'good' && { color: colors.bg }]}
+            numberOfLines={1}
+          >
+            {banner.text}
+          </Text>
+          {finished && game.result ? (
+            <Pressable
+              onPress={() => setShareOpen(true)}
+              accessibilityLabel="Baixar imagem da partida"
+              style={({ pressed }) => [styles.smallBtn, styles.shareBtn, pressed && { opacity: 0.8 }]}
             >
-              <Text
-                style={[styles.bannerText, banner.tone === 'good' && { color: colors.bg }]}
-                numberOfLines={1}
-              >
-                {banner.text}
-              </Text>
-            </View>
+              <Icon name="import" size={15} color={colors.onRed} />
+              <Text style={[styles.smallBtnText, { color: colors.onRed }]}>IMAGEM</Text>
+            </Pressable>
           ) : null}
-
-          <View style={styles.moves}>
-            <MoveList
-              sans={history.map((m) => m.san)}
-              classifications={[]}
-              index={history.length}
-              firstMoveNumber={1}
-              blackStarts={false}
-              onSelect={() => {}}
-            />
-          </View>
-        </View>
-
-        <View style={styles.actions}>
-          {!me ? (
-            <>
-              {finished && (
-                <ActionBtn icon="review" label="Analisar" onPress={() => onAnalyze(onlinePgn(game), 'white', 'Voltar à partida')} />
-              )}
-              {game.tournament && (
-                <ActionBtn
-                  icon="trophy"
-                  label="Voltar ao torneio"
-                  highlight={finished}
-                  onPress={() => onBackToTournament?.(game.tournament!.code)}
-                />
-              )}
-              {chatBtn}
-              <ActionBtn icon="exit" label="Sair" onPress={leaveRoom} />
-            </>
-          ) : !finished ? (
-            <>
-              <ActionBtn
-                icon="flag"
-                label={resignArmed ? 'Confirmar' : 'Abandonar'}
-                danger={resignArmed}
-                disabled={!me}
-                onPress={() => {
-                  if (!resignArmed) {
-                    setResignArmed(true);
-                    showToast('Toque de novo para abandonar');
-                    setTimeout(() => setResignArmed(false), 3000);
-                  } else {
-                    setResignArmed(false);
-                    resign(game.code).catch(() => {});
-                  }
-                }}
-              />
-              <ActionBtn
-                icon="equal"
-                label="Empate"
-                disabled={!me || !!game.drawOffer || history.length < 2}
-                onPress={() => {
-                  offerDraw(game.code).catch(() => {});
-                  showToast('Empate oferecido');
-                }}
-              />
-              {chatBtn}
-              <ActionBtn icon="share" label="Convidar" onPress={shareInvite} />
-            </>
-          ) : (
-            <>
-              <ActionBtn
-                icon="review"
-                label="Analisar"
-                onPress={() => onAnalyze(onlinePgn(game), me === 'b' ? 'black' : 'white', 'Voltar à partida')}
-              />
-              {game.tournament ? (
-                <ActionBtn
-                  icon="trophy"
-                  label="Voltar ao torneio"
-                  highlight
-                  onPress={() => onBackToTournament?.(game.tournament!.code)}
-                />
-              ) : (
-              <ActionBtn
-                icon={series && !series.decided ? 'next' : 'reset'}
-                label={
-                  series && !series.decided
-                    ? game.rematch
-                      ? 'Ir para o próximo jogo'
-                      : 'Próxima partida'
-                    : series
-                      ? game.rematch
-                        ? 'Aceitar nova série'
-                        : 'Nova série'
-                      : game.rematch
-                        ? 'Aceitar revanche'
-                        : 'Revanche'
-                }
-                highlight={!!game.rematch || (!!series && !series.decided)}
-                disabled={!me || !uid}
-                onPress={async () => {
-                  try {
-                    const next = await requestRematch(game, uid!, name);
-                    setFlipped(false);
-                    setCelebration(null);
-                    setCode(next);
-                  } catch (e: any) {
-                    showToast(e?.message ?? 'Não foi possível criar a revanche');
-                  }
-                }}
-              />
-              )}
-              {chatBtn}
-              <ActionBtn icon="users" label="Nova sala" onPress={leaveRoom} />
-            </>
-          )}
         </View>
       </View>
+    ) : null}
+    </>
+  );
+  const actionsEl = (
+    <>
+    <View style={styles.actions}>
+      {!me ? (
+        <>
+          {finished && (
+            <ActionBtn icon="review" label="Analisar" onPress={() => onAnalyze(onlinePgn(game), 'white', 'Voltar à partida')} />
+          )}
+          {game.tournament && (
+            <ActionBtn
+              icon="trophy"
+              label="Voltar ao torneio"
+              highlight={finished}
+              onPress={() => onBackToTournament?.(game.tournament!.code)}
+            />
+          )}
+          {chatBtn}
+          <ActionBtn icon="exit" label="Sair" onPress={leaveRoom} />
+        </>
+      ) : !finished ? (
+        <>
+          <ActionBtn
+            icon="flag"
+            label={resignArmed ? 'Confirmar' : 'Abandonar'}
+            danger={resignArmed}
+            disabled={!me}
+            onPress={() => {
+              if (!resignArmed) {
+                setResignArmed(true);
+                showToast('Toque de novo para abandonar');
+                setTimeout(() => setResignArmed(false), 3000);
+              } else {
+                setResignArmed(false);
+                resign(game.code).catch(() => {});
+              }
+            }}
+          />
+          <ActionBtn
+            icon="equal"
+            label="Empate"
+            disabled={!me || !!game.drawOffer || history.length < 2}
+            onPress={() => {
+              offerDraw(game.code).catch(() => {});
+              showToast('Empate oferecido');
+            }}
+          />
+          {chatBtn}
+          <ActionBtn icon="share" label="Convidar" onPress={shareInvite} />
+        </>
+      ) : (
+        <>
+          <ActionBtn
+            icon="review"
+            label="Analisar"
+            onPress={() => onAnalyze(onlinePgn(game), me === 'b' ? 'black' : 'white', 'Voltar à partida')}
+          />
+          {game.tournament ? (
+            <ActionBtn
+              icon="trophy"
+              label="Voltar ao torneio"
+              highlight
+              onPress={() => onBackToTournament?.(game.tournament!.code)}
+            />
+          ) : (
+          <ActionBtn
+            icon={series && !series.decided ? 'next' : 'reset'}
+            label={
+              series && !series.decided
+                ? game.rematch
+                  ? 'Ir para o próximo jogo'
+                  : 'Próxima partida'
+                : series
+                  ? game.rematch
+                    ? 'Aceitar nova série'
+                    : 'Nova série'
+                  : game.rematch
+                    ? 'Aceitar revanche'
+                    : 'Revanche'
+            }
+            highlight={!!game.rematch || (!!series && !series.decided)}
+            disabled={!me || !uid}
+            onPress={async () => {
+              try {
+                const next = await requestRematch(game, uid!, name);
+                setFlipped(false);
+                setCelebration(null);
+                setCode(next);
+              } catch (e: any) {
+                showToast(e?.message ?? 'Não foi possível criar a revanche');
+              }
+            }}
+          />
+          )}
+          {chatBtn}
+          <ActionBtn icon="users" label="Nova sala" onPress={leaveRoom} />
+        </>
+      )}
+    </View>
+    </>
+  );
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      {desktop ? (
+        <View style={styles.deskRow}>
+          <View style={{ width: boardSize + 24, justifyContent: 'center' }}>{boardEl}</View>
+          <View style={styles.deskPanel}>
+            {topBarEl}
+            {seriesEl}
+            {bannerEl}
+            <View style={{ flex: 1, paddingHorizontal: 8, marginTop: 6 }}>
+              <MoveTable
+                sans={history.map((m) => m.san)}
+                classifications={[]}
+                index={history.length}
+                firstMoveNumber={1}
+                blackStarts={false}
+                onSelect={() => {}}
+              />
+            </View>
+            {actionsEl}
+          </View>
+        </View>
+      ) : (
+        <View style={[styles.column, { width: panelWidth }]}>
+          {topBarEl}
+          <View style={styles.middle}>
+            {seriesEl}
+            {boardEl}
+            {bannerEl}
+            <View style={styles.moves}>
+              <MoveList
+                sans={history.map((m) => m.san)}
+                classifications={[]}
+                index={history.length}
+                firstMoveNumber={1}
+                blackStarts={false}
+                onSelect={() => {}}
+              />
+            </View>
+          </View>
+          {actionsEl}
+        </View>
+      )}
       <ChatSheet
         visible={chatOpen}
         onClose={() => setChatOpen(false)}
@@ -928,6 +990,28 @@ export function OnlineScreen({
         }
       />
       {toast && <Toast text={toast} bottom={96 + insets.bottom} />}
+      <ShareCardSheet
+        visible={shareOpen}
+        onClose={() => setShareOpen(false)}
+        pieceSet={prefs.pieceSet}
+        themeIdx={prefs.themeIdx}
+        data={
+          finished && game.result
+            ? {
+                kind: 'game',
+                event: game.tournament ? 'Torneio online' : 'Partida online',
+                white: { name: game.white?.name ?? 'Brancas', sub: me === 'w' ? 'você' : undefined },
+                black: { name: game.black?.name ?? 'Pretas', sub: me === 'b' ? 'você' : undefined },
+                result: game.result,
+                reason: game.reason ? REASON_TEXT[game.reason] : '',
+                moves: game.moves ? game.moves.split(' ').filter(Boolean) : [],
+                you: me ? (!winner ? 'draw' : winner === me ? 'won' : 'lost') : null,
+                youColor: me,
+                series: null,
+              }
+            : null
+        }
+      />
     </SafeAreaView>
   );
 }
@@ -1562,6 +1646,30 @@ const styles = themed(() => StyleSheet.create({
     fontFamily: fonts.condensedHeavy,
     fontSize: 14,
     letterSpacing: 1.2,
+  },
+  deskRow: {
+    flex: 1,
+    width: '100%',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 28,
+    padding: 20,
+  },
+  deskPanel: {
+    width: 400,
+    backgroundColor: colors.surface,
+    borderRadius: 22,
+    borderWidth: 2,
+    borderColor: colors.border,
+    borderBottomWidth: 5,
+    paddingVertical: 8,
+    overflow: 'hidden',
+  },
+  shareBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.red,
   },
   drawRow: {
     flexDirection: 'row',

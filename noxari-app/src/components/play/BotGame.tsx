@@ -4,6 +4,8 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BoardView } from '../BoardView';
 import { EvalBar } from '../EvalBar';
 import { MoveList } from '../MoveList';
+import { MoveTable } from '../MoveTable';
+import { useDesktop } from '../../layout';
 import { Celebration, CelebrationEvent } from '../Celebration';
 import { ActionBtn, Header, IconBtn, PlayerRow, SeriesPips, Toast, ui } from './ui';
 import { BOARD_THEMES, colors, fonts, themed } from '../../theme';
@@ -12,7 +14,7 @@ import type { BotEngine } from '../../bots/botEngine';
 import { botAcceptsDraw, botWantsDraw, drawishEndgame, ratingLabel } from '../../bots/botPlayer';
 import { playSound } from '../../services/sounds';
 import { botDrawLine } from '../../bots/botChat';
-import { botLine, botLineOffline, BotEvent } from '../../ai/botVoice';
+import { botLineOffline, BotEvent } from '../../ai/botVoice';
 import { personalityFor } from '../../ai/personalities';
 import { speak, stopSpeaking } from '../../ai/voice';
 import { ChatLine, ChatSheet, UnreadDot } from './ChatSheet';
@@ -20,12 +22,17 @@ import { celebrationAllowed } from '../../settings/animation';
 import { END_TEXT, localPgn, LocalEndReason, replayUci, ruleResult } from '../../play/gameRules';
 import { bestOfLabel, GameResult, isTiebreak, Match, pendingGame, recordSeriesGame, seriesScore } from '../../play/tournament';
 import type { EvalData } from '../../utils/moveClassifier';
+import { bookMove, findRosterBot } from '../../bots/roster';
+import { Icon } from '../Icon';
+import { CardPlayer, ShareCardData, ShareCardSheet } from '../ShareCard';
 
 export interface Side {
   id: string;
   name: string;
   kind: 'human' | 'bot';
   rating?: number;
+  /** Bot do elenco (ícone, mania e repertório). Bots antigos são achados pelo nome. */
+  botId?: string;
 }
 
 export type WatchSpeed = 'normal' | 'fast' | 'instant';
@@ -120,34 +127,12 @@ export function BotGame({
   const chatRef = useRef<ChatLine[]>([]);
   chatRef.current = chatLines;
   const lastEvalRef = useRef<EvalData | null>(null);
-  /** Fala do bot com a IA local (ou frase pronta da personalidade). `delay` é o tempo mínimo até aparecer. */
+  /** Fala do bot: frase pronta da personalidade (e em voz alta, se houver alguém jogando). */
   const voice = useCallback(
     (b: Side, ev: BotEvent, delay = 0) => {
-      const rating = b.rating ?? 1500;
-      // Bot x bot (assistindo): frases prontas, para não encher a IA de pedidos
-      if (!hasHuman) {
-        say(b, botLineOffline(b.name, rating, ev), delay);
-        return;
-      }
-      const startedAt = Date.now();
-      const opp = sides.find((x) => x.id !== b.id) ?? sides[0];
-      const le = lastEvalRef.current;
-      let standing: 'ganhando' | 'perdendo' | 'equilibrado' | undefined;
-      if (le) {
-        const botColor = matchRef.current.games[gameIdxRef.current]?.white === b.id ? 1 : -1;
-        const sc = le.mate !== null ? (le.mate * botColor > 0 ? 1000 : -1000) : le.cp * botColor;
-        standing = sc > 150 ? 'ganhando' : sc < -150 ? 'perdendo' : 'equilibrado';
-      }
-      botLine({ name: b.name, rating }, ev, {
-        opponent: opp.name,
-        recent: chatRef.current.map((l) => ({ mine: l.mine, text: l.text })),
-        plies: movesRef.current.length,
-        standing,
-      }).then((text) => {
-        const wait = Math.max(0, delay - (Date.now() - startedAt));
-        say(b, text, wait);
-        setTimeout(() => speak(text, personalityFor(b.name).id), wait);
-      });
+      const text = botLineOffline(b.name, b.rating ?? 1500, ev);
+      say(b, text, delay);
+      if (hasHuman) setTimeout(() => speak(text, personalityFor(b.name).id), delay);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
@@ -274,8 +259,8 @@ export function BotGame({
       if (reason === 'checkmate' && anim.celebrateCheckmate) {
         const c = replayUci(finalMoves);
         const king = c.board().flat().find((p) => p && p.type === 'k' && p.color === c.turn())?.square;
-        setCelebration({ id, type: 'checkmate', square: king ?? 'e1' });
-        if (showFinal) setTimeout(() => setCelebration(final), 1500);
+        setCelebration({ id, type: 'checkmate', square: king ?? 'e1', loser: c.turn() });
+        if (showFinal) setTimeout(() => setCelebration(final), 1800);
       } else if (showFinal) {
         setCelebration(final);
       }
@@ -356,10 +341,13 @@ export function BotGame({
     const started = Date.now();
     const rating = turnSide.rating ?? 1500;
     setThinking(turnSide.id);
-    engine.think(fen, rating, watching && speed !== 'normal').then(({ move, ev }) => {
+    const rb = findRosterBot(turnSide);
+    const book = rb ? bookMove(rb, turn, movesRef.current) : null;
+    engine.think(fen, rating, watching && speed !== 'normal', book).then(({ move, ev }) => {
       if (cancelled) return;
-      // O bot desiste quando a posição está perdida (bots fracos jogam até o fim)
-      if (ev && movesRef.current.length > 30 && rating >= 1000) {
+      // Bot x bot: o bot desiste quando a posição está perdida (bots fracos jogam até o fim).
+      // Contra uma pessoa ele nunca abandona: quem decide o fim é quem está jogando.
+      if (!human && ev && movesRef.current.length > 30 && rating >= 1000) {
         const sign = turn === 'w' ? 1 : -1;
         const score = ev.mate !== null ? (ev.mate * sign > 0 ? 9999 : -9999) : ev.cp * sign;
         lostStreak.current[turn] = score < -900 ? lostStreak.current[turn] + 1 : 0;
@@ -393,23 +381,18 @@ export function BotGame({
           }
         }
       }
-      // Empate: em posições empatadas (final de torres, bispos de cores opostas…) o bot propõe
+      // Bot x bot: em posições empatadas (final de torres, bispos de cores opostas…) um bot propõe e o
+      // outro aceita se também não estiver melhor. Contra uma pessoa o bot nunca pede empate.
       const plies = movesRef.current.length;
-      if (ev && plies - lastOfferPly.current >= 12 && botWantsDraw(fen, ev, turn, plies)) {
+      if (!human && ev && plies - lastOfferPly.current >= 12 && botWantsDraw(fen, ev, turn, plies)) {
         lastOfferPly.current = plies;
         const opponent = turn === 'w' ? black : white;
-        if (opponent.kind === 'bot') {
-          // Bot x bot: o outro aceita se também não estiver melhor
-          if (botAcceptsDraw(ev, turn === 'w' ? 'b' : 'w', plies, fen)) {
-            say(turnSide, botDrawLine(drawishEndgame(fen)));
-            say(opponent, 'Fechado. Empate! 🤝', 500);
-            setLastEval(ev);
-            finish('1/2-1/2', 'agreement', movesRef.current);
-            return;
-          }
-        } else {
-          setBotDrawOffer(true);
+        if (botAcceptsDraw(ev, turn === 'w' ? 'b' : 'w', plies, fen)) {
           say(turnSide, botDrawLine(drawishEndgame(fen)));
+          say(opponent, 'Fechado. Empate! 🤝', 500);
+          setLastEval(ev);
+          finish('1/2-1/2', 'agreement', movesRef.current);
+          return;
         }
       }
       const minDelay = human ? 380 + Math.random() * 420 : SPEED_DELAY[speed];
@@ -503,7 +486,10 @@ export function BotGame({
   const topColor = boardFlipped ? 'w' : 'b';
   const botColorShown = boardFlipped ? 'b' : 'w';
   const reserved = (watching ? 346 : 326) + insets.top + insets.bottom;
-  const boardSize = Math.max(232, Math.floor(Math.min(width, height - reserved, 640) / 8) * 8);
+  const desktop = useDesktop();
+  const boardSize = desktop
+    ? Math.max(320, Math.floor(Math.min(height - (watching ? 200 : 180) - insets.top - insets.bottom, width - 420 - 80, 880) / 8) * 8)
+    : Math.max(232, Math.floor(Math.min(width, height - reserved, 640) / 8) * 8);
   const panelWidth = Math.min(width, 640);
 
   const score = seriesScore(match);
@@ -529,6 +515,7 @@ export function BotGame({
         sub={s.kind === 'bot' ? `Bot · ${s.rating} · ${human ? personalityFor(s.name).label : ratingLabel(s.rating ?? 1500)}` : 'você'}
         color={color}
         bot={s.kind === 'bot'}
+        roster={s.kind === 'bot' ? findRosterBot(s) : null}
         time={shownTimes ? shownTimes[color] : null}
         active={status === 'playing' && turn === color && thinking !== s.id}
         thinking={thinking === s.id && status === 'playing'}
@@ -538,6 +525,38 @@ export function BotGame({
       />
     );
   };
+
+  // ---------- Imagem para baixar ----------
+  const [shareOpen, setShareOpen] = useState(false);
+  const cardPlayer = (sd: Side): CardPlayer => ({
+    name: sd.name,
+    sub: sd.kind === 'bot' ? `Bot · ${sd.rating ?? ''}` : sd.name === 'Você' ? undefined : 'você',
+    roster: sd.kind === 'bot' ? findRosterBot(sd) : null,
+  });
+  const shareData: ShareCardData | null =
+    status === 'over' && end
+      ? {
+          kind: 'game',
+          event: mode === 'single' ? title.charAt(0) + title.slice(1).toLowerCase() : human ? 'Contra o bot' : 'Bot x Bot',
+          white: cardPlayer(white),
+          black: cardPlayer(black),
+          result: end.result,
+          reason: END_TEXT[end.reason],
+          moves,
+          you: humanColor
+            ? end.result === '1/2-1/2'
+              ? 'draw'
+              : (end.result === '1-0') === (humanColor === 'w')
+                ? 'won'
+                : 'lost'
+            : null,
+          youColor: humanColor,
+          series:
+            match.done && series && match.winner && match.winner !== 'draw'
+              ? `${sideById(match.winner).name} vence a série por ${fmt(Math.max(score.a, score.b))}–${fmt(Math.min(score.a, score.b))}`
+              : null,
+        }
+      : null;
 
   const resultLine = (() => {
     if (status !== 'over' || !end) return null;
@@ -549,151 +568,197 @@ export function BotGame({
     return `${head} · ${END_TEXT[end.reason].toLowerCase()}`;
   })();
 
-  return (
-    <SafeAreaView style={ui.screen} edges={['top', 'bottom']}>
-      <View style={{ flex: 1, width: panelWidth, justifyContent: 'space-between' }}>
-        <Header
-          title={title}
-          onBack={onExit}
-          icon="prev"
-          right={<IconBtn name="flip" label="Girar tabuleiro" onPress={() => setFlipped((f) => !f)} />}
-        />
-
-        {series && (
-          <View style={styles.seriesStrip}>
-            <Text style={styles.seriesLabel}>
-              {bestOfLabel(match.bestOf).toUpperCase()} · JOGO {gameIdx + 1}
-              {isTiebreak(match, gameIdx) ? ' · DESEMPATE' : ''}
-            </Text>
-            <View style={styles.seriesRow}>
-              <Text style={styles.seriesName} numberOfLines={1}>
-                {sideById(match.a).name}
-              </Text>
-              <SeriesPips marks={pipsFor(match.a)} />
-              <Text style={styles.seriesScoreText}>
-                {fmt(score.a)} – {fmt(score.b)}
-              </Text>
-              <SeriesPips marks={pipsFor(match.b!)} />
-              <Text style={[styles.seriesName, { textAlign: 'right' }]} numberOfLines={1}>
-                {sideById(match.b!).name}
-              </Text>
-            </View>
-          </View>
-        )}
-
-        <View style={{ flex: 1, justifyContent: 'center' }}>
-          {sideRow(topColor)}
-          {watching && (
-            <View style={{ alignSelf: 'center' }}>
-              <EvalBar evaluation={lastEval} width={boardSize} flipped={boardFlipped} smooth={prefs.animation.evalBarSmooth} />
-            </View>
-          )}
-          <View style={{ width: boardSize, height: boardSize, alignSelf: 'center' }}>
-            <BoardView
-              fen={fen}
-              size={boardSize}
-              onMove={onMove}
-              lastMove={lastMove}
-              flipped={boardFlipped}
-              theme={theme}
-              pieceSet={prefs.pieceSet}
-              interactive={!!human && status === 'playing' && turn === humanColor}
-              animation={prefs.animation}
-            />
-            <Celebration
-              event={celebration}
-              size={boardSize}
-              flipped={boardFlipped}
-              intensity={prefs.animation.intensity}
-              pieceSet={prefs.pieceSet}
-              onDone={(id) => setCelebration((c) => (c?.id === id ? null : c))}
-            />
-          </View>
-          {sideRow(botColorShown)}
-
-          {/* Espaço fixo: a oferta de empate e o resultado aparecem aqui sem empurrar o tabuleiro. */}
-          <View style={styles.bannerSlot}>
-            {botDrawOffer && status === 'playing' ? (
-              <View style={[styles.resultBanner, styles.offerRow]}>
-                <Text style={[styles.resultText, { flex: 1, textAlign: 'left' }]} numberOfLines={1}>
-                  O BOT PROPÔS EMPATE
-                </Text>
-                <Pressable
-                  onPress={() => finish('1/2-1/2', 'agreement', movesRef.current)}
-                  style={[styles.offerBtn, { backgroundColor: colors.mintDark }]}
-                >
-                  <Text style={styles.offerBtnText}>ACEITAR</Text>
-                </Pressable>
-                <Pressable onPress={() => setBotDrawOffer(false)} style={styles.offerBtn}>
-                  <Text style={styles.offerBtnText}>RECUSAR</Text>
-                </Pressable>
-              </View>
-            ) : null}
-            {resultLine ? (
-              <View style={styles.resultBanner}>
-                <Text style={styles.resultText} numberOfLines={1}>
-                  {resultLine.toUpperCase()}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-
-          <View style={styles.moves}>
-            <MoveList
-              sans={history.map((m) => m.san)}
-              classifications={[]}
-              index={history.length}
-              firstMoveNumber={1}
-              blackStarts={false}
-              onSelect={() => {}}
-            />
-          </View>
-        </View>
-
-        <View style={ui.actions}>
-          {status === 'playing' ? (
-            human ? (
-              <>
-                <ActionBtn icon="flag" label={resignArmed ? 'Confirmar' : 'Abandonar'} danger={resignArmed} onPress={resign} />
-                <ActionBtn icon="equal" label="Empate" onPress={offerDraw} disabled={moves.length < 2} />
-                {chatBtn}
-              </>
-            ) : (
-              <>
-                <ActionBtn
-                  icon={paused ? 'play' : 'clock'}
-                  label={paused ? 'Continuar' : 'Pausar'}
-                  highlight={paused}
-                  onPress={() => setPaused((p) => !p)}
-                />
-                <ActionBtn
-                  icon="zap"
-                  label={SPEED_LABEL[speed]}
-                  onPress={() => setSpeed((s) => (s === 'normal' ? 'fast' : s === 'fast' ? 'instant' : 'normal'))}
-                />
-                {chatBtn}
-              </>
-            )
-          ) : (
-            <>
-              <ActionBtn
-                icon="review"
-                label="Analisar"
-                onPress={() => onAnalyze(pgnNow(), humanColor === 'b' ? 'black' : 'white', mode === 'single' ? 'Voltar ao torneio' : 'Voltar ao jogo')}
-              />
-              {mode === 'single' && seriesNext ? (
-                <ActionBtn icon="next" label="Próxima partida" highlight onPress={seriesNext} />
-              ) : mode === 'series' && !match.done ? (
-                <ActionBtn icon="next" label="Próxima partida" highlight onPress={nextGame} />
-              ) : mode === 'series' && onRestart ? (
-                <ActionBtn icon="reset" label={series ? 'Nova série' : 'Revanche'} highlight onPress={onRestart} />
-              ) : null}
-              {chatBtn}
-              <ActionBtn icon={mode === 'single' ? 'trophy' : 'home'} label={mode === 'single' ? 'Voltar ao torneio' : 'Sair'} onPress={onExit} />
-            </>
-          )}
+  // Partes da tela (coluna no celular; tabuleiro + painel no computador)
+  const headerEl = (
+    <>
+    <Header
+      title={title}
+      onBack={onExit}
+      icon="prev"
+      right={<IconBtn name="flip" label="Girar tabuleiro" onPress={() => setFlipped((f) => !f)} />}
+    />
+    {series && (
+      <View style={styles.seriesStrip}>
+        <Text style={styles.seriesLabel}>
+          {bestOfLabel(match.bestOf).toUpperCase()} · JOGO {gameIdx + 1}
+          {isTiebreak(match, gameIdx) ? ' · DESEMPATE' : ''}
+        </Text>
+        <View style={styles.seriesRow}>
+          <Text style={styles.seriesName} numberOfLines={1}>
+            {sideById(match.a).name}
+          </Text>
+          <SeriesPips marks={pipsFor(match.a)} />
+          <Text style={styles.seriesScoreText}>
+            {fmt(score.a)} – {fmt(score.b)}
+          </Text>
+          <SeriesPips marks={pipsFor(match.b!)} />
+          <Text style={[styles.seriesName, { textAlign: 'right' }]} numberOfLines={1}>
+            {sideById(match.b!).name}
+          </Text>
         </View>
       </View>
+    )}
+    </>
+  );
+  const boardEl = (
+    <>
+    {sideRow(topColor)}
+    {watching && (
+      <View style={{ alignSelf: 'center' }}>
+        <EvalBar evaluation={lastEval} width={boardSize} flipped={boardFlipped} smooth={prefs.animation.evalBarSmooth} />
+      </View>
+    )}
+    <View style={{ width: boardSize, height: boardSize, alignSelf: 'center' }}>
+      <BoardView
+        fen={fen}
+        size={boardSize}
+        onMove={onMove}
+        lastMove={lastMove}
+        flipped={boardFlipped}
+        theme={theme}
+        pieceSet={prefs.pieceSet}
+        interactive={!!human && status === 'playing' && turn === humanColor}
+        animation={prefs.animation}
+      />
+      <Celebration
+        event={celebration}
+        size={boardSize}
+        flipped={boardFlipped}
+        intensity={prefs.animation.intensity}
+        pieceSet={prefs.pieceSet}
+        onDone={(id) => setCelebration((c) => (c?.id === id ? null : c))}
+      />
+    </View>
+    {sideRow(botColorShown)}
+    </>
+  );
+  const bannerEl = (
+    <>
+    {/* Espaço fixo: a oferta de empate e o resultado aparecem aqui sem empurrar o tabuleiro. */}
+    <View style={styles.bannerSlot}>
+      {botDrawOffer && status === 'playing' ? (
+        <View style={[styles.resultBanner, styles.offerRow]}>
+          <Text style={[styles.resultText, { flex: 1, textAlign: 'left' }]} numberOfLines={1}>
+            O BOT PROPÔS EMPATE
+          </Text>
+          <Pressable
+            onPress={() => finish('1/2-1/2', 'agreement', movesRef.current)}
+            style={[styles.offerBtn, { backgroundColor: colors.mintDark }]}
+          >
+            <Text style={styles.offerBtnText}>ACEITAR</Text>
+          </Pressable>
+          <Pressable onPress={() => setBotDrawOffer(false)} style={styles.offerBtn}>
+            <Text style={styles.offerBtnText}>RECUSAR</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {resultLine ? (
+        <View style={[styles.resultBanner, styles.offerRow]}>
+          <Text style={[styles.resultText, { flex: 1, textAlign: 'left' }]} numberOfLines={1}>
+            {resultLine.toUpperCase()}
+          </Text>
+          <Pressable
+            onPress={() => setShareOpen(true)}
+            accessibilityLabel="Baixar imagem da partida"
+            style={({ pressed }) => [styles.offerBtn, styles.shareBtn, pressed && { opacity: 0.8 }]}
+          >
+            <Icon name="import" size={15} color={colors.onRed} />
+            <Text style={[styles.offerBtnText, { color: colors.onRed }]}>IMAGEM</Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+    </>
+  );
+  const actionsEl = (
+    <>
+    <View style={ui.actions}>
+      {status === 'playing' ? (
+        human ? (
+          <>
+            <ActionBtn icon="flag" label={resignArmed ? 'Confirmar' : 'Abandonar'} danger={resignArmed} onPress={resign} />
+            <ActionBtn icon="equal" label="Empate" onPress={offerDraw} disabled={moves.length < 2} />
+            {chatBtn}
+          </>
+        ) : (
+          <>
+            <ActionBtn
+              icon={paused ? 'play' : 'clock'}
+              label={paused ? 'Continuar' : 'Pausar'}
+              highlight={paused}
+              onPress={() => setPaused((p) => !p)}
+            />
+            <ActionBtn
+              icon="zap"
+              label={SPEED_LABEL[speed]}
+              onPress={() => setSpeed((s) => (s === 'normal' ? 'fast' : s === 'fast' ? 'instant' : 'normal'))}
+            />
+            {chatBtn}
+          </>
+        )
+      ) : (
+        <>
+          <ActionBtn
+            icon="review"
+            label="Analisar"
+            onPress={() => onAnalyze(pgnNow(), humanColor === 'b' ? 'black' : 'white', mode === 'single' ? 'Voltar ao torneio' : 'Voltar ao jogo')}
+          />
+          {mode === 'single' && seriesNext ? (
+            <ActionBtn icon="next" label="Próxima partida" highlight onPress={seriesNext} />
+          ) : mode === 'series' && !match.done ? (
+            <ActionBtn icon="next" label="Próxima partida" highlight onPress={nextGame} />
+          ) : mode === 'series' && onRestart ? (
+            <ActionBtn icon="reset" label={series ? 'Nova série' : 'Revanche'} highlight onPress={onRestart} />
+          ) : null}
+          {chatBtn}
+          <ActionBtn icon={mode === 'single' ? 'trophy' : 'home'} label={mode === 'single' ? 'Voltar ao torneio' : 'Sair'} onPress={onExit} />
+        </>
+      )}
+    </View>
+    </>
+  );
+
+  return (
+    <SafeAreaView style={ui.screen} edges={['top', 'bottom']}>
+      {desktop ? (
+        <View style={styles.deskRow}>
+          <View style={{ width: boardSize + 24, justifyContent: 'center' }}>{boardEl}</View>
+          <View style={styles.deskPanel}>
+            {headerEl}
+            {bannerEl}
+            <View style={{ flex: 1, paddingHorizontal: 8 }}>
+              <MoveTable
+                sans={history.map((m) => m.san)}
+                classifications={[]}
+                index={history.length}
+                firstMoveNumber={1}
+                blackStarts={false}
+                onSelect={() => {}}
+              />
+            </View>
+            {actionsEl}
+          </View>
+        </View>
+      ) : (
+        <View style={{ flex: 1, width: panelWidth, justifyContent: 'space-between' }}>
+          {headerEl}
+          <View style={{ flex: 1, justifyContent: 'center' }}>
+            {boardEl}
+            {bannerEl}
+            <View style={styles.moves}>
+              <MoveList
+                sans={history.map((m) => m.san)}
+                classifications={[]}
+                index={history.length}
+                firstMoveNumber={1}
+                blackStarts={false}
+                onSelect={() => {}}
+              />
+            </View>
+          </View>
+          {actionsEl}
+        </View>
+      )}
       <ChatSheet
         visible={chatOpen}
         onClose={() => setChatOpen(false)}
@@ -702,6 +767,13 @@ export function BotGame({
         readOnlyHint={human ? null : 'Você está assistindo: os bots conversam entre si.'}
       />
       {toast && <Toast text={toast} bottom={96 + insets.bottom} />}
+      <ShareCardSheet
+        visible={shareOpen}
+        data={shareData}
+        onClose={() => setShareOpen(false)}
+        pieceSet={prefs.pieceSet}
+        themeIdx={prefs.themeIdx}
+      />
     </SafeAreaView>
   );
 }
@@ -740,6 +812,24 @@ const styles = themed(() => ({
     minWidth: 54,
     textAlign: 'center' as const,
   },
+  deskRow: {
+    flex: 1,
+    width: '100%' as const,
+    flexDirection: 'row' as const,
+    justifyContent: 'center' as const,
+    gap: 28,
+    padding: 20,
+  },
+  deskPanel: {
+    width: 400,
+    backgroundColor: colors.surface,
+    borderRadius: 22,
+    borderWidth: 2,
+    borderColor: colors.border,
+    borderBottomWidth: 5,
+    paddingVertical: 8,
+    overflow: 'hidden' as const,
+  },
   bannerSlot: {
     height: 46,
     justifyContent: 'center' as const,
@@ -758,6 +848,12 @@ const styles = themed(() => ({
     fontSize: 13,
     letterSpacing: 1.2,
     textAlign: 'center' as const,
+  },
+  shareBtn: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 5,
+    backgroundColor: colors.red,
   },
   offerRow: {
     flexDirection: 'row' as const,

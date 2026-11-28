@@ -4,7 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Icon } from '../Icon';
 import { Card, Chips, FieldLabel, Header, Label, PrimaryButton, ui } from './ui';
 import { colors, fonts, themed } from '../../theme';
-import { botName, clampRating, ratingLabel } from '../../bots/botPlayer';
+import { clampRating, ratingLabel } from '../../bots/botPlayer';
+import { rosterNear } from '../../bots/roster';
 import type { BestOf, Format } from '../../play/tournament';
 import { BEST_OF_OPTIONS, TC_OPTIONS } from './BotSetup';
 
@@ -15,13 +16,21 @@ export interface TournamentSettings {
   tcId: string;
   youPlay: boolean;
   yourName: string;
+  /** Mata-mata: disputa de 3º lugar entre os perdedores das semifinais. */
+  thirdPlace: boolean;
   bots: { name: string; rating: number }[];
 }
 
 export const MAX_PLAYERS = 16;
 
+/** Bots do elenco (com as manias deles) em ratings crescentes. */
 export function defaultBots(n: number, from = 800, step = 300) {
-  return Array.from({ length: n }, (_, i) => ({ name: botName(i), rating: clampRating(from + i * step) }));
+  const used = new Set<string>();
+  return Array.from({ length: n }, (_, i) => {
+    const b = rosterNear(clampRating(from + i * step), used);
+    used.add(b.name);
+    return { name: b.name, rating: b.rating };
+  });
 }
 
 export function TournamentSetup({
@@ -52,10 +61,9 @@ export function TournamentSetup({
   const addBot = () => {
     if (total >= MAX_PLAYERS) return;
     const used = new Set(s.bots.map((b) => b.name));
-    let idx = s.bots.length;
-    while (used.has(botName(idx)) && idx < s.bots.length + 16) idx++;
     const last = s.bots[s.bots.length - 1]?.rating ?? 1200;
-    set('bots', [...s.bots, { name: botName(idx), rating: clampRating(last + 200) }]);
+    const b = rosterNear(clampRating(last + 200), used);
+    set('bots', [...s.bots, { name: b.name, rating: b.rating }]);
   };
 
   return (
@@ -86,6 +94,21 @@ export function TournamentSetup({
               ? 'Todos jogam contra todos; quem somar mais pontos é campeão.'
               : 'Quem perde o confronto sai. Empate na série vai para jogos de desempate.'}
           </Text>
+          {s.format === 'knockout' && (
+            <View style={styles.youRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.youTitle}>Disputa de 3º lugar</Text>
+                <Text style={styles.youHint}>Quem perde a semifinal joga pelo 3º lugar, junto com a final</Text>
+              </View>
+              <Switch
+                value={s.thirdPlace}
+                onValueChange={(v) => set('thirdPlace', v)}
+                trackColor={{ false: colors.border, true: colors.mintDark }}
+                thumbColor={s.thirdPlace ? colors.mint : colors.textDim}
+                accessibilityLabel="Disputa de 3º lugar"
+              />
+            </View>
+          )}
           <FieldLabel>Cada confronto</FieldLabel>
           <Chips options={BEST_OF_OPTIONS} value={s.bestOf} onChange={(v) => set('bestOf', v)} />
           <FieldLabel>Tempo das partidas com pessoas</FieldLabel>

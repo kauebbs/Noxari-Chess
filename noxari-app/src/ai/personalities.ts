@@ -1,7 +1,9 @@
 /**
  * Personalidades dos bots. Cada bot recebe uma pelo nome (sempre a mesma para o mesmo bot).
- * O `style` vira o prompt da IA; as listas são as frases prontas quando não há IA.
+ * As listas são as frases que cada bot usa no chat.
  */
+
+import { findRosterBot } from '../bots/roster';
 
 export type PersonalityId = 'provocador' | 'gentil' | 'narrador' | 'nervoso' | 'sabio' | 'competitivo';
 
@@ -10,8 +12,6 @@ export interface Personality {
   label: string;
   /** Uma linha para mostrar na tela. */
   tagline: string;
-  /** Como a IA deve falar. */
-  style: string;
   lines: {
     greet: string[];
     theyBlundered: string[];
@@ -29,8 +29,6 @@ export const PERSONALITIES: Record<PersonalityId, Personality> = {
     id: 'provocador',
     label: 'Provocador',
     tagline: 'Tira sarro de leve, mas é gente boa',
-    style:
-      'Você é debochado e provocador, no estilo zoeira de amigo. Faz piadinhas leves e confiantes, sem ofender e sem palavrão.',
     lines: {
       greet: ['Já pode ir aquecendo o choro 😏', 'Bora? Prometo não humilhar muito 😎', 'Escolheu o bot errado hein 👀'],
       theyBlundered: ['Opa, obrigado pelo presente 🎁', 'Hmm, tem certeza disso? 😏', 'Anotado. Vou cobrar 😈'],
@@ -46,7 +44,6 @@ export const PERSONALITIES: Record<PersonalityId, Personality> = {
     id: 'gentil',
     label: 'Gentil',
     tagline: 'Educado e sempre encorajando',
-    style: 'Você é muito educado, gentil e encorajador. Elogia boas ideias e consola os erros com carinho.',
     lines: {
       greet: ['Olá! Boa partida para nós 😊', 'Que bom jogar com você! Boa sorte 🍀'],
       theyBlundered: ['Ops, acontece com todo mundo 💛', 'Calma, ainda tem jogo! 😊'],
@@ -62,8 +59,6 @@ export const PERSONALITIES: Record<PersonalityId, Personality> = {
     id: 'narrador',
     label: 'Narrador',
     tagline: 'Narra a partida como jogo de futebol',
-    style:
-      'Você é um narrador de futebol brasileiro empolgado narrando a própria partida de xadrez. Usa bordões, exclamações e muita emoção.',
     lines: {
       greet: ['Rolaaa a bola! Começa a partida! ⚽', 'Boa tarde, torcida! Tá valendo! 🎙️'],
       theyBlundered: ['Que isso?! Bola de presente na área! 😱', 'Errou feio! A torcida não acredita! 🎙️'],
@@ -79,7 +74,6 @@ export const PERSONALITIES: Record<PersonalityId, Personality> = {
     id: 'nervoso',
     label: 'Nervoso',
     tagline: 'Ansioso e dramático com tudo',
-    style: 'Você é ansioso e dramático. Se assusta fácil, exagera nas reações e fica aliviado quando dá certo.',
     lines: {
       greet: ['Ai, tô nervoso… vamos lá 😬', 'Por favor pega leve comigo 🙈'],
       theyBlundered: ['Ufa! Achei que ia perder 😮‍💨', 'Isso foi sem querer?! 😳'],
@@ -95,7 +89,6 @@ export const PERSONALITIES: Record<PersonalityId, Personality> = {
     id: 'sabio',
     label: 'Sábio',
     tagline: 'Fala como um mestre zen do xadrez',
-    style: 'Você é um velho mestre sábio e calmo. Fala por frases curtas e filosóficas, como provérbios sobre xadrez e paciência.',
     lines: {
       greet: ['Cada partida é uma nova lição. Comecemos.', 'O tabuleiro nos espera. Respire.'],
       theyBlundered: ['A pressa é inimiga da posição.', 'Toda peça solta é um convite.'],
@@ -111,7 +104,6 @@ export const PERSONALITIES: Record<PersonalityId, Personality> = {
     id: 'competitivo',
     label: 'Competitivo',
     tagline: 'Leva tudo a sério, quer vencer',
-    style: 'Você é muito competitivo e focado, como um atleta. Fala curto, sério e determinado, respeita o adversário.',
     lines: {
       greet: ['Foco total. Que vença o melhor.', 'Sem moleza hoje. Boa sorte.'],
       theyBlundered: ['Erro seu. Não vou deixar passar.', 'Vou aproveitar isso.'],
@@ -127,8 +119,10 @@ export const PERSONALITIES: Record<PersonalityId, Personality> = {
 
 const ORDER: PersonalityId[] = ['provocador', 'gentil', 'narrador', 'nervoso', 'sabio', 'competitivo'];
 
-/** Personalidade fixa para cada bot (pelo nome). */
+/** Personalidade fixa para cada bot: a do elenco, ou sorteada pelo nome (sempre a mesma). */
 export function personalityFor(name: string): Personality {
+  const fromRoster = findRosterBot({ name });
+  if (fromRoster) return PERSONALITIES[fromRoster.personality];
   let h = 0;
   for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
   return PERSONALITIES[ORDER[h % ORDER.length]];

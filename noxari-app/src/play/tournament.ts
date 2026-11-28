@@ -37,6 +37,8 @@ export interface Match {
   /** id do vencedor, 'draw' (série empatada) ou null enquanto não termina */
   winner: string | null;
   done: boolean;
+  /** Disputa de 3º lugar (mata-mata): joga junto com a final. */
+  third?: boolean;
 }
 
 export interface Tournament {
@@ -50,6 +52,10 @@ export interface Tournament {
   current: number;
   finished: boolean;
   championId: string | null;
+  /** Mata-mata: os perdedores das semifinais disputam o 3º lugar. */
+  thirdPlace?: boolean;
+  /** Vencedor da disputa de 3º lugar. */
+  thirdId?: string | null;
 }
 
 const MAX_TIEBREAK_GAMES = 4;
@@ -173,7 +179,13 @@ function roundRobinSchedule(ids: string[]): [string, string | null][][] {
 
 const seedValue = (p: Participant) => p.rating ?? 1500;
 
-export function createTournament(name: string, participants: Participant[], format: Format, bestOf: BestOf): Tournament {
+export function createTournament(
+  name: string,
+  participants: Participant[],
+  format: Format,
+  bestOf: BestOf,
+  thirdPlace = false
+): Tournament {
   const t: Tournament = {
     name,
     format,
@@ -183,6 +195,7 @@ export function createTournament(name: string, participants: Participant[], form
     current: 0,
     finished: false,
     championId: null,
+    ...(format === 'knockout' && thirdPlace ? { thirdPlace: true, thirdId: null } : {}),
   };
   if (format === 'roundrobin') {
     t.schedule = roundRobinSchedule(participants.map((p) => p.id));
@@ -241,14 +254,25 @@ export function advance(t: Tournament): Tournament {
         next.championId = standings(next)[0]?.id ?? null;
       }
     } else {
-      const winners = round.map((m) => m.winner as string);
+      // A disputa de 3º lugar acontece junto com a final, mas não conta para a chave
+      const main = round.filter((m) => !m.third);
+      const winners = main.map((m) => m.winner as string);
       if (winners.length <= 1) {
         next.finished = true;
         next.championId = winners[0] ?? null;
+        const third = round.find((m) => m.third);
+        if (third) next.thirdId = third.winner;
       } else {
         const matches: Match[] = [];
         for (let i = 0; i < winners.length; i += 2) {
           matches.push(newMatch(`r${r + 1}m${i / 2 + 1}`, r + 1, winners[i], winners[i + 1] ?? null, next.bestOf, true));
+        }
+        // Semifinais terminadas: os dois perdedores (sem contar folga) fazem a disputa de 3º lugar
+        if (next.thirdPlace && main.length === 2) {
+          const losers = main.map((m) => (m.b === null ? null : m.winner === m.a ? m.b : m.a));
+          if (losers[0] && losers[1]) {
+            matches.push({ ...newMatch(`r${r + 1}t3`, r + 1, losers[0], losers[1], next.bestOf, true), third: true });
+          }
         }
         next.rounds.push(matches);
         next.current = r;

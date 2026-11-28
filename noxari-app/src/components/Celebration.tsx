@@ -7,7 +7,7 @@ import { Piece } from './Piece';
 
 export type CelebrationEvent =
   | { id: number; type: 'brilliant'; square: string }
-  | { id: number; type: 'checkmate'; square: string }
+  | { id: number; type: 'checkmate'; square: string; /** cor do rei que levou o mate */ loser?: 'w' | 'b' }
   | { id: number; type: 'victory'; title: string; subtitle: string; winner: 'w' | 'b'; /** sem confete (quem perdeu) */ quiet?: boolean }
   | { id: number; type: 'draw'; title: string; subtitle: string };
 
@@ -54,6 +54,8 @@ export const Celebration: React.FC<CelebrationProps> = ({
           sq={size / 8}
           size={size}
           k={k}
+          loser={event.loser ?? 'b'}
+          pieceSet={pieceSet}
           onDone={() => onDone(event.id)}
         />
       )}
@@ -93,14 +95,14 @@ function fitFont(text: string, width: number, max: number, min = 11, spacing = 0
   return Math.max(min, Math.min(max, f));
 }
 
-function useProgress(duration: number, onDone: () => void, delay = 0) {
+function useProgress(duration: number, onDone: () => void, delay = 0, easing: (v: number) => number = Easing.out(Easing.cubic)) {
   const p = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const anim = Animated.timing(p, {
       toValue: 1,
       duration,
       delay,
-      easing: Easing.out(Easing.cubic),
+      easing,
       useNativeDriver: NATIVE,
     });
     anim.start(({ finished }) => finished && onDone());
@@ -233,13 +235,15 @@ function Brilliant({
   );
 }
 
-// ---------- Xeque-mate: ondas vermelhas no rei + clarão + texto ----------
+// ---------- Xeque-mate: rei tomba, raios na casa e um selo "XEQUE-MATE!" no estilo Noxari ----------
 function Checkmate({
   cx,
   cy,
   sq,
   size,
   k,
+  loser,
+  pieceSet,
   onDone,
 }: {
   cx: number;
@@ -247,31 +251,40 @@ function Checkmate({
   sq: number;
   size: number;
   k: number;
+  /** Cor do rei que levou o mate. */
+  loser: 'w' | 'b';
+  pieceSet: string;
   onDone: () => void;
 }) {
-  const p = useProgress(1700, onDone);
-  const MATE_FONT = Math.round(fitFont('XEQUE-MATE', size * 0.78, size * 0.13, 16, 3));
-  const waves = k < 1 ? [0, 0.16] : k > 1 ? [0, 0.1, 0.2, 0.3] : [0, 0.12, 0.24];
-  const wave = (delay: number) => {
-    const t = p.interpolate({ inputRange: [0, delay, delay + 0.5, 1], outputRange: [0, 0, 1, 1], extrapolate: 'clamp' });
+  // Tempo linear: o selo fica parado e legível até quase o fim (com a curva padrão ele sumia cedo)
+  const p = useProgress(1900, onDone, 0, Easing.linear);
+  const cardW = Math.min(size * 0.8, 380);
+  const disc = Math.round(cardW * 0.24);
+  const MATE_FONT = Math.round(fitFont('XEQUE-MATE!', cardW - disc - 48, size * 0.085, 16, 1));
+  const rings = k < 1 ? [0] : k > 1 ? [0, 0.1, 0.2] : [0, 0.12];
+  const rays = Array.from({ length: k < 1 ? 6 : 8 }, (_, i) => i);
+  const ring = (delay: number) => {
+    const t = p.interpolate({ inputRange: [0, delay, delay + 0.45, 1], outputRange: [0, 0, 1, 1], extrapolate: 'clamp' });
     return {
-      opacity: t.interpolate({ inputRange: [0, 0.02, 1], outputRange: [0, 0.9, 0] }),
-      transform: [{ scale: t.interpolate({ inputRange: [0, 1], outputRange: [0.5, 5] }) }],
+      opacity: t.interpolate({ inputRange: [0, 0.03, 1], outputRange: [0, 0.95, 0] }),
+      transform: [{ scale: t.interpolate({ inputRange: [0, 1], outputRange: [0.6, 3.4] }) }],
     };
   };
+  const rayT = p.interpolate({ inputRange: [0, 0.06, 0.4, 1], outputRange: [0, 0, 1, 1], extrapolate: 'clamp' });
 
   return (
     <>
+      {/* Véu verde-floresta: o tabuleiro "apaga" um pouco para o selo aparecer */}
       <Animated.View
         style={[
           StyleSheet.absoluteFill,
           {
-            backgroundColor: colors.red,
-            opacity: p.interpolate({ inputRange: [0, 0.08, 0.35, 1], outputRange: [0, 0.18 + 0.12 * k, 0, 0] }),
+            backgroundColor: colors.forest,
+            opacity: p.interpolate({ inputRange: [0, 0.12, 0.82, 1], outputRange: [0, 0.22 + 0.06 * k, 0.22 + 0.06 * k, 0] }),
           },
         ]}
       />
-      {/* Rei derrotado: a casa pisca em vermelho */}
+      {/* Casa do rei derrotado pisca em laranja */}
       <Animated.View
         style={{
           position: 'absolute',
@@ -279,71 +292,84 @@ function Checkmate({
           top: cy - sq / 2,
           width: sq,
           height: sq,
-          backgroundColor: colors.red,
+          borderRadius: sq * 0.16,
+          backgroundColor: colors.orange,
           opacity: p.interpolate({
-            inputRange: [0, 0.1, 0.2, 0.3, 0.4, 0.85, 1],
-            outputRange: [0, 0.85, 0.3, 0.85, 0.5, 0.5, 0],
+            inputRange: [0, 0.08, 0.18, 0.28, 0.4, 0.85, 1],
+            outputRange: [0, 0.9, 0.45, 0.85, 0.6, 0.6, 0],
           }),
         }}
       />
-      {waves.map((d) => (
+      {rings.map((d) => (
         <Animated.View
           key={d}
           style={[
             styles.ring,
-            {
-              left: cx - sq / 2,
-              top: cy - sq / 2,
-              width: sq,
-              height: sq,
-              borderRadius: sq,
-              borderColor: colors.red,
-              borderWidth: 4,
-            },
-            wave(d),
+            { left: cx - sq / 2, top: cy - sq / 2, width: sq, height: sq, borderRadius: sq, borderColor: colors.yellow, borderWidth: 5 },
+            ring(d),
           ]}
         />
       ))}
+      {/* Raios saindo do rei (os mesmos tracinhos do ícone da Nox) */}
+      {rays.map((i) => {
+        const angle = (360 / rays.length) * i;
+        return (
+          <Animated.View
+            key={i}
+            style={{
+              position: 'absolute',
+              left: cx - sq * 0.05,
+              top: cy - sq * 0.16,
+              width: sq * 0.1,
+              height: sq * 0.32,
+              borderRadius: sq * 0.05,
+              backgroundColor: i % 2 === 0 ? colors.yellow : colors.orange,
+              opacity: rayT.interpolate({ inputRange: [0, 0.1, 0.7, 1], outputRange: [0, 1, 1, 0] }),
+              transform: [
+                { rotate: `${angle}deg` },
+                { translateY: rayT.interpolate({ inputRange: [0, 1], outputRange: [-sq * 0.5, -sq * 1.05] }) },
+                { scaleY: rayT.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0.4, 1, 0.5] }) },
+              ],
+            }}
+          />
+        );
+      })}
+
+      {/* Selo central */}
       <View style={[StyleSheet.absoluteFill, styles.centerAll]}>
-        {/* Faixa vermelha que "carimba" o tabuleiro */}
         <Animated.View
           style={[
-            styles.mateBand,
+            styles.mateCard,
             {
-              width: size,
-              height: MATE_FONT * 2.1,
-              opacity: p.interpolate({ inputRange: [0, 0.1, 0.82, 1], outputRange: [0, 1, 1, 0] }),
-              transform: [{ scaleX: p.interpolate({ inputRange: [0, 0.16, 1], outputRange: [0, 1, 1], extrapolate: 'clamp' }) }],
+              width: cardW,
+              opacity: p.interpolate({ inputRange: [0, 0.08, 0.86, 1], outputRange: [0, 1, 1, 0] }),
+              transform: [
+                { scale: p.interpolate({ inputRange: [0, 0.12, 0.2, 0.26, 1], outputRange: [0.35, 1.1, 0.97, 1, 1.02] }) },
+                { rotate: p.interpolate({ inputRange: [0, 0.2, 1], outputRange: ['-14deg', '-3deg', '-3deg'] }) },
+              ],
             },
           ]}
-        />
-        <Animated.View
-          style={{
-            alignItems: 'center',
-            opacity: p.interpolate({ inputRange: [0, 0.12, 0.8, 1], outputRange: [0, 1, 1, 0] }),
-            transform: [
-              { scale: p.interpolate({ inputRange: [0, 0.14, 0.24, 1], outputRange: [2.2, 0.96, 1, 1.03] }) },
-              // tremida rápida quando o texto "bate" no tabuleiro
-              {
-                translateX: p.interpolate({
-                  inputRange: [0, 0.14, 0.17, 0.2, 0.23, 0.26, 1],
-                  outputRange: [0, 0, -6 * k, 5 * k, -3 * k, 0, 0],
-                }),
-              },
-            ],
-          }}
         >
-          <Text style={[styles.mateKicker, { fontSize: Math.max(9, MATE_FONT * 0.28) }]} allowFontScaling={false}>
-            FIM DE JOGO
-          </Text>
-          <Text
-            style={[styles.mateText, { fontSize: MATE_FONT, lineHeight: MATE_FONT * 1.08 }]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            allowFontScaling={false}
-          >
-            XEQUE-MATE
-          </Text>
+          <View style={[styles.mateDisc, { width: disc, height: disc, borderRadius: disc / 2 }]}>
+            {/* O rei tomba */}
+            <Animated.View
+              style={{
+                transform: [
+                  { rotate: p.interpolate({ inputRange: [0, 0.16, 0.34, 1], outputRange: ['0deg', '0deg', '96deg', '90deg'] }) },
+                ],
+              }}
+            >
+              <Piece setId={pieceSet} color={loser} type="k" size={disc * 0.72} />
+            </Animated.View>
+          </View>
+          <View style={{ flexShrink: 1 }}>
+            <Text style={[styles.mateKicker, { fontSize: Math.max(10, MATE_FONT * 0.34) }]} allowFontScaling={false}>
+              FIM DE JOGO
+            </Text>
+            <Text style={[styles.mateText, { fontSize: MATE_FONT, lineHeight: MATE_FONT * 1.1 }]} numberOfLines={1} allowFontScaling={false}>
+              XEQUE-MATE!
+            </Text>
+          </View>
         </Animated.View>
       </View>
     </>
@@ -557,31 +583,34 @@ const styles = themed(() => StyleSheet.create({
     textAlign: 'center',
     includeFontPadding: false,
   },
-  mateBand: {
-    position: 'absolute',
-    backgroundColor: 'rgba(229, 36, 43, 0.9)',
-    borderTopWidth: 2,
-    borderBottomWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.85)',
+  mateCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 22,
+    backgroundColor: colors.surface,
+    borderWidth: 3,
+    borderBottomWidth: 8,
+    borderColor: colors.mint,
+  },
+  mateDisc: {
+    backgroundColor: colors.yellow,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderBottomWidth: 4,
+    borderBottomColor: colors.yellowDark,
   },
   mateKicker: {
-    color: 'rgba(255,255,255,0.85)',
-    fontFamily: fonts.condensed,
-    letterSpacing: 4,
-    paddingLeft: 4,
-    marginBottom: 1,
-    includeFontPadding: false,
+    color: colors.brandText,
+    fontFamily: fonts.condensedHeavy,
+    letterSpacing: 2.5,
   },
   mateText: {
-    color: '#fff',
+    color: colors.text,
     fontFamily: fonts.condensedHeavy,
-    letterSpacing: 3,
-    paddingLeft: 3,
-    textAlign: 'center',
-    includeFontPadding: false,
-    textShadowColor: 'rgba(0,0,0,0.45)',
-    textShadowRadius: 6,
-    textShadowOffset: { width: 0, height: 2 },
+    letterSpacing: 0.5,
   },
   card: {
     alignItems: 'center',

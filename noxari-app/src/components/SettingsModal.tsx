@@ -17,7 +17,7 @@ import {
 import { playSound, SoundName, SoundPrefs, SoundVolume } from '../services/sounds';
 import { Icon } from './Icon';
 import { AboutSection } from './AboutSection';
-import { AiSection } from './AiSection';
+import { useAiConfig } from '../ai/config';
 
 interface SettingsModalProps {
   visible: boolean;
@@ -40,7 +40,7 @@ interface SettingsModalProps {
   themePending: boolean;
 }
 
-type Tab = 'board' | 'animation' | 'sound' | 'ai' | 'about';
+type Tab = 'board' | 'animation' | 'sound' | 'about';
 
 // Prévia: 1.e4 d5 → 2.exd5 (mostra deslize, captura e o selo do lance)
 const PREVIEW_A = 'rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 2';
@@ -67,6 +67,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   themePending,
 }) => {
   const [tab, setTab] = useState<Tab>('board');
+  const [voiceCfg, setVoiceCfg] = useAiConfig();
   const theme = BOARD_THEMES[themeIdx];
   const currentSet = PIECE_SETS.find((s) => s.id === pieceSet) ?? PIECE_SETS[0];
   const set = <K extends keyof AnimationPrefs>(key: K, value: AnimationPrefs[K]) =>
@@ -80,7 +81,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             ['board', 'TABULEIRO'],
             ['animation', 'ANIMAÇÕES'],
             ['sound', 'SONS'],
-            ['ai', 'IA'],
             ['about', 'SOBRE'],
           ] as [Tab, string][]
         ).map(([id, label]) => (
@@ -95,8 +95,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       <ScrollView showsVerticalScrollIndicator={false}>
         {tab === 'about' ? (
           <AboutSection />
-        ) : tab === 'ai' ? (
-          <AiSection />
         ) : tab === 'sound' ? (
           <>
             <ToggleRow
@@ -104,6 +102,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               hint="Lances, capturas, xeque, roque, promoção, início e fim de partida e mensagens"
               value={sound.enabled}
               onChange={(v) => onSoundChange({ ...sound, enabled: v })}
+            />
+            <ToggleRow
+              title="Voz"
+              hint="Bots e professor falam em voz alta (voz do próprio aparelho)"
+              value={voiceCfg.voice}
+              onChange={(v) => setVoiceCfg({ voice: v })}
             />
             <Text style={styles.label}>Volume</Text>
             <Segment
@@ -337,7 +341,7 @@ function AnimationPreview({ animation, themeIdx, pieceSet }: { animation: Animat
       <View style={styles.previewBtns}>
         <PreviewBtn label={atB ? 'Voltar lance' : 'Jogar lance'} onPress={() => setAtB((v) => !v)} />
         <PreviewBtn label="Brilhante" onPress={() => play({ id: Date.now(), type: 'brilliant', square: 'd5' })} />
-        <PreviewBtn label="Xeque-mate" onPress={() => play({ id: Date.now(), type: 'checkmate', square: 'e8' })} />
+        <PreviewBtn label="Xeque-mate" onPress={() => play({ id: Date.now(), type: 'checkmate', square: 'e8', loser: 'b' })} />
         <PreviewBtn
           label="Vitória"
           onPress={() =>

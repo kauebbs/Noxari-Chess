@@ -1,7 +1,11 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Piece } from '../Piece';
+import { Icon } from '../Icon';
+import { BotAvatar } from './BotAvatar';
+import { ROSTER, rosterBot } from '../../bots/roster';
+import { PERSONALITIES } from '../../ai/personalities';
 import { Card, Chips, FieldLabel, Header, Label, PrimaryButton, RatingPicker, ui } from './ui';
 import { colors } from '../../theme';
 import type { BestOf } from '../../play/tournament';
@@ -23,6 +27,8 @@ export const TC_OPTIONS: { id: string; label: string; tc: { minutes: number; inc
 ];
 
 export interface VsBotSettings {
+  /** Bot do elenco; null = nível livre (só o rating). */
+  botId: string | null;
   rating: number;
   color: 'w' | 'b' | 'random';
   bestOf: BestOf;
@@ -30,6 +36,9 @@ export interface VsBotSettings {
 }
 
 export interface BotBotSettings {
+  /** Bots do elenco; null = nível livre (usa o rating). */
+  botA: string | null;
+  botB: string | null;
   ratingA: number;
   ratingB: number;
   bestOf: BestOf;
@@ -51,7 +60,7 @@ export function VsBotSetup({
   const set = <K extends keyof VsBotSettings>(k: K, v: VsBotSettings[K]) => setS((x) => ({ ...x, [k]: v }));
   return (
     <SafeAreaView style={ui.screen} edges={['top', 'bottom']}>
-      <Header title="CONTRA O BOT" onBack={onBack} />
+      <Header title="NÍVEL LIVRE" onBack={onBack} />
       <ScrollView style={ui.scroll} contentContainerStyle={ui.content}>
         <Card>
           <Label>NÍVEL DO BOT</Label>
@@ -112,12 +121,12 @@ export function BotBotSetup({
       <ScrollView style={ui.scroll} contentContainerStyle={ui.content}>
         <Card>
           <Label>BOT 1 · COMEÇA DE BRANCAS</Label>
-          <RatingPicker value={s.ratingA} onChange={(v) => set('ratingA', v)} compact />
+          <SidePicker botId={s.botA} rating={s.ratingA} onBot={(id) => set('botA', id)} onRating={(v) => set('ratingA', v)} />
         </Card>
         <Text style={{ color: colors.brandText, textAlign: 'center', fontFamily: 'Nunito_900Black', fontSize: 16, letterSpacing: 2 }}>VS</Text>
         <Card>
           <Label>BOT 2</Label>
-          <RatingPicker value={s.ratingB} onChange={(v) => set('ratingB', v)} compact />
+          <SidePicker botId={s.botB} rating={s.ratingB} onBot={(id) => set('botB', id)} onRating={(v) => set('ratingB', v)} />
         </Card>
         <Card>
           <Label>CONFRONTO</Label>
@@ -133,5 +142,91 @@ export function BotBotSetup({
         <PrimaryButton icon="play" label="ASSISTIR" onPress={() => onStart(s)} />
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+/** Escolha de um lado no bot x bot: um bot do elenco (com mania) ou nível livre. */
+function SidePicker({
+  botId,
+  rating,
+  onBot,
+  onRating,
+}: {
+  botId: string | null;
+  rating: number;
+  onBot: (id: string | null) => void;
+  onRating: (v: number) => void;
+}) {
+  const bot = rosterBot(botId);
+  const list = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  // Mostra o bot escolhido já visível na fileira (cada item tem 58 + 8 de espaço)
+  const scrollToSelected = () => {
+    const idx = bot ? ROSTER.findIndex((b) => b.id === bot.id) : ROSTER.length;
+    list.current?.scrollTo({ x: Math.max(0, idx * 66 - 100), animated: false });
+  };
+  return (
+    <View style={{ gap: 12 }}>
+      <ScrollView
+        ref={list}
+        onLayout={scrollToSelected}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
+      >
+        {ROSTER.map((b) => {
+          const active = b.id === botId;
+          return (
+            <Pressable
+              key={b.id}
+              onPress={() => onBot(b.id)}
+              accessibilityLabel={`${b.name}, ${b.rating}`}
+              accessibilityState={{ selected: active }}
+              style={{ alignItems: 'center', width: 58, gap: 2 }}
+            >
+              <View style={{ padding: 2, borderRadius: 14, borderWidth: 3, borderColor: active ? colors.red : 'transparent' }}>
+                <BotAvatar bot={b} size={44} />
+              </View>
+              <Text style={{ color: colors.textMuted, fontFamily: 'Nunito_700Bold', fontSize: 11 }}>{b.rating}</Text>
+            </Pressable>
+          );
+        })}
+        <Pressable
+          onPress={() => onBot(null)}
+          accessibilityLabel="Nível livre"
+          accessibilityState={{ selected: !bot }}
+          style={{ alignItems: 'center', width: 58, gap: 2 }}
+        >
+          <View
+            style={{
+              padding: 2,
+              borderRadius: 14,
+              borderWidth: 3,
+              borderColor: !bot ? colors.red : 'transparent',
+            }}
+          >
+            <View style={{ width: 44, height: 44, borderRadius: 11, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="gauge" size={22} color={colors.text} />
+            </View>
+          </View>
+          <Text style={{ color: colors.textMuted, fontFamily: 'Nunito_700Bold', fontSize: 11 }}>Livre</Text>
+        </Pressable>
+      </ScrollView>
+      {bot ? (
+        <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+          <BotAvatar bot={bot} size={46} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ color: colors.text, fontFamily: 'Nunito_900Black', fontSize: 18 }}>
+              {bot.name}{' '}
+              <Text style={{ color: colors.textDim, fontFamily: 'Nunito_700Bold', fontSize: 15 }}>
+                {bot.rating} · {PERSONALITIES[bot.personality].label}
+              </Text>
+            </Text>
+            <Text style={{ color: colors.textDim, fontFamily: 'Nunito_600SemiBold', fontSize: 13, lineHeight: 17 }}>Mania: {bot.mania}</Text>
+          </View>
+        </View>
+      ) : (
+        <RatingPicker value={rating} onChange={onRating} compact />
+      )}
+    </View>
   );
 }

@@ -5,6 +5,7 @@ import { LogoMark, Wordmark } from '../components/Logo';
 import { Mascot } from '../components/Mascot';
 import { PosterButton } from '../components/poster';
 import { colors, fonts, themed } from '../theme';
+import { useDesktop } from '../layout';
 
 export type MenuAction =
   | 'chesscom'
@@ -32,6 +33,28 @@ export const MainMenu: React.FC<MainMenuProps> = ({ onAction }) => {
   const { width, height } = useWindowDimensions();
   const pageWidth = Math.min(width, 520);
   const artH = Math.min((pageWidth - 46) / 1.0465, height * 0.36);
+  const desktop = useDesktop();
+
+  // Computador: a Nox à esquerda e o convite à direita (a marca já está na barra lateral)
+  if (desktop) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <View style={styles.deskPage}>
+          <Mascot pose="hero" height={Math.min(height * 0.62, 520)} />
+          <View style={styles.deskCopy}>
+            <Text style={styles.deskTitle}>Pronto para a próxima partida?</Text>
+            <Text style={[styles.text, { fontSize: 18, lineHeight: 26 }]}>
+              Jogue contra bots com personalidade ou entenda cada lance das suas partidas.
+            </Text>
+            <View style={{ gap: 12, marginTop: 14 }}>
+              <PosterButton label="Jogar" icon="play" onPress={() => onAction('play')} />
+              <PosterButton label="Analisar" icon="search" variant="outline" onPress={() => onAction('analyze')} />
+            </View>
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -63,6 +86,25 @@ const styles = themed(() => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.bg,
+  },
+  deskPage: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 56,
+    padding: 40,
+  },
+  deskCopy: {
+    width: 420,
+    gap: 10,
+  },
+  deskTitle: {
+    color: colors.text,
+    fontFamily: fonts.condensedHeavy,
+    fontSize: 42,
+    lineHeight: 46,
+    letterSpacing: -0.6,
   },
   page: {
     flex: 1,

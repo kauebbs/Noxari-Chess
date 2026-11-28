@@ -12,9 +12,14 @@ export async function copyText(text: string): Promise<void> {
  *  - Android/iOS: abre a folha de compartilhamento (salvar na galeria, WhatsApp, etc.)
  *  - Web: baixa o arquivo PNG.
  */
-export async function saveViewAsImage(view: any, fileName: string): Promise<'shared' | 'downloaded'> {
+export async function saveViewAsImage(
+  view: any,
+  fileName: string,
+  /** Tamanho final da imagem em pixels (opcional). */
+  size?: { width: number; height: number }
+): Promise<'shared' | 'downloaded'> {
   if (Platform.OS === 'web') {
-    const dataUri = await captureRef(view, { format: 'png', quality: 1, result: 'data-uri' });
+    const dataUri = await captureRef(view, { format: 'png', quality: 1, result: 'data-uri', ...size });
     const a = document.createElement('a');
     a.href = dataUri;
     a.download = `${fileName}.png`;
@@ -24,7 +29,7 @@ export async function saveViewAsImage(view: any, fileName: string): Promise<'sha
     return 'downloaded';
   }
 
-  const uri = await captureRef(view, { format: 'png', quality: 1, result: 'tmpfile', fileName });
+  const uri = await captureRef(view, { format: 'png', quality: 1, result: 'tmpfile', fileName, ...size });
   if (!(await Sharing.isAvailableAsync())) {
     throw new Error('O compartilhamento não está disponível neste aparelho.');
   }

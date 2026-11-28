@@ -6,6 +6,8 @@ import { StockfishBridge, StockfishHandle, EngineStatus } from '../engine/Stockf
 import { Icon, IconName } from '../components/Icon';
 import { BotGame, Side, WatchSpeed } from '../components/play/BotGame';
 import { BotBotSettings, BotBotSetup, TC_OPTIONS, VsBotSettings, VsBotSetup } from '../components/play/BotSetup';
+import { BotRoster } from '../components/play/BotRoster';
+import { rosterBot } from '../bots/roster';
 import { defaultBots, TournamentSettings, TournamentSetup } from '../components/play/TournamentSetup';
 import { MatchAction, TournamentView } from '../components/play/TournamentView';
 import {
@@ -94,6 +96,7 @@ interface GameLaunch {
 type Route =
   | { name: 'hub' }
   | { name: 'vsbot' }
+  | { name: 'vsbotcustom' }
   | { name: 'botbot' }
   | { name: 'game'; launch: GameLaunch }
   | { name: 'thub' }
@@ -146,8 +149,15 @@ export function PlayScreen({
   const onlineName = name.trim() || 'Jogador';
 
   // ---------- Configurações lembradas ----------
-  const [vsBot, setVsBot] = useState<VsBotSettings>({ rating: 1200, color: 'random', bestOf: 1, tcId: 'none' });
-  const [botBot, setBotBot] = useState<BotBotSettings>({ ratingA: 1500, ratingB: 1800, bestOf: 3, speed: 'normal' });
+  const [vsBot, setVsBot] = useState<VsBotSettings>({ botId: 'duda', rating: 1200, color: 'random', bestOf: 1, tcId: 'none' });
+  const [botBot, setBotBot] = useState<BotBotSettings>({
+    botA: 'marina',
+    botB: 'caio',
+    ratingA: 1500,
+    ratingB: 1800,
+    bestOf: 3,
+    speed: 'normal',
+  });
   const gameSeq = useRef(1);
 
   const launch = (l: Omit<GameLaunch, 'key'>) => setRoute({ name: 'game', launch: { ...l, key: gameSeq.current++ } });
@@ -156,7 +166,10 @@ export function PlayScreen({
     setVsBot(s);
     const color = s.color === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : s.color;
     const you: Side = { id: YOU, name: myName, kind: 'human' };
-    const bot: Side = { id: 'bot', name: botName(Math.round(s.rating / 200)), kind: 'bot', rating: s.rating };
+    const rb = rosterBot(s.botId);
+    const bot: Side = rb
+      ? { id: 'bot', name: rb.name, kind: 'bot', rating: rb.rating, botId: rb.id }
+      : { id: 'bot', name: botName(Math.round(s.rating / 200)), kind: 'bot', rating: s.rating };
     const [a, b] = color === 'w' ? [you, bot] : [bot, you];
     launch({
       sides: [a, b],
@@ -164,25 +177,35 @@ export function PlayScreen({
       mode: 'series',
       tc: tcById(s.tcId),
       speed: 'normal',
-      title: s.bestOf > 1 ? `${bestOfLabel(s.bestOf).toUpperCase()} · BOT ${s.rating}` : `BOT ${s.rating}`,
-      back: { name: 'vsbot' },
+      title: rb
+        ? `${s.bestOf > 1 ? `${bestOfLabel(s.bestOf).toUpperCase()} · ` : ''}${rb.name.toUpperCase()}`
+        : s.bestOf > 1
+          ? `${bestOfLabel(s.bestOf).toUpperCase()} · BOT ${s.rating}`
+          : `BOT ${s.rating}`,
+      back: { name: rb ? 'vsbot' : 'vsbotcustom' },
       restart: () => startVsBot({ ...s, color: color === 'w' ? 'b' : 'w' }),
     });
   };
 
   const startBotBot = (s: BotBotSettings) => {
     setBotBot(s);
-    const a: Side = { id: 'botA', name: `${botName(Math.round(s.ratingA / 200))}`, kind: 'bot', rating: s.ratingA };
-    let bName = botName(Math.round(s.ratingB / 200) + 3);
-    if (bName === a.name) bName = botName(Math.round(s.ratingB / 200) + 5);
-    const b: Side = { id: 'botB', name: bName, kind: 'bot', rating: s.ratingB };
+    const ra = rosterBot(s.botA);
+    const rbB = rosterBot(s.botB);
+    const a: Side = ra
+      ? { id: 'botA', name: ra.name, kind: 'bot', rating: ra.rating, botId: ra.id }
+      : { id: 'botA', name: `${botName(Math.round(s.ratingA / 200))}`, kind: 'bot', rating: s.ratingA };
+    let bName = rbB ? rbB.name : botName(Math.round(s.ratingB / 200) + 3);
+    if (bName === a.name) bName = rbB ? `${rbB.name} II` : botName(Math.round(s.ratingB / 200) + 5);
+    const b: Side = rbB
+      ? { id: 'botB', name: bName, kind: 'bot', rating: rbB.rating, botId: rbB.id }
+      : { id: 'botB', name: bName, kind: 'bot', rating: s.ratingB };
     launch({
       sides: [a, b],
       match: newMatch('botbot', 1, a.id, b.id, s.bestOf, false),
       mode: 'series',
       tc: null,
       speed: s.speed,
-      title: `${s.ratingA} X ${s.ratingB}`,
+      title: `${a.rating} X ${b.rating}`,
       back: { name: 'botbot' },
       restart: () => startBotBot(s),
     });
@@ -222,7 +245,7 @@ export function PlayScreen({
       ...(s.youPlay ? [{ id: YOU, name: s.yourName.trim() || myName, kind: 'human' as const, rating: 1500 }] : []),
       ...s.bots.map((b, i) => ({ id: `b${i + 1}`, name: b.name, kind: 'bot' as const, rating: b.rating })),
     ];
-    saveLocal({ t: createTournament(s.name.trim() || 'Torneio', participants, s.format, s.bestOf), tcId: s.tcId });
+    saveLocal({ t: createTournament(s.name.trim() || 'Torneio', participants, s.format, s.bestOf, s.thirdPlace), tcId: s.tcId });
     setRoute({ name: 'tlocal' });
   };
 
@@ -348,6 +371,7 @@ export function PlayScreen({
         bestOf: s.bestOf,
         tc: tcById(s.tcId),
         bots: s.bots,
+        thirdPlace: s.thirdPlace,
       });
       setRoute({ name: 'tonline', code });
     } catch (e: any) {
@@ -449,7 +473,7 @@ export function PlayScreen({
     try {
       await writeState(
         online.code,
-        createTournament(online.name, participants, online.settings.format, online.settings.bestOf)
+        createTournament(online.name, participants, online.settings.format, online.settings.bestOf, !!online.settings.thirdPlace)
       );
     } catch (e: any) {
       showToast(e?.message ?? 'Não foi possível começar');
@@ -588,7 +612,25 @@ export function PlayScreen({
   }
 
   if (route.name === 'vsbot') {
-    return shell(<VsBotSetup pieceSet={prefs.pieceSet} initial={vsBot} onBack={() => setRoute({ name: 'hub' })} onStart={startVsBot} />);
+    return shell(
+      <BotRoster
+        pieceSet={prefs.pieceSet}
+        initial={vsBot}
+        onBack={() => setRoute({ name: 'hub' })}
+        onCustom={() => setRoute({ name: 'vsbotcustom' })}
+        onStart={startVsBot}
+      />
+    );
+  }
+  if (route.name === 'vsbotcustom') {
+    return shell(
+      <VsBotSetup
+        pieceSet={prefs.pieceSet}
+        initial={vsBot}
+        onBack={() => setRoute({ name: 'vsbot' })}
+        onStart={(s) => startVsBot({ ...s, botId: null })}
+      />
+    );
   }
   if (route.name === 'botbot') {
     return shell(<BotBotSetup initial={botBot} onBack={() => setRoute({ name: 'hub' })} onStart={startBotBot} />);
@@ -606,6 +648,7 @@ export function PlayScreen({
           bestOf: 1,
           tcId: '5+0',
           youPlay: true,
+          thirdPlace: true,
           yourName: name,
           bots: route.online ? [] : defaultBots(3, 800, 400),
         }}
@@ -872,7 +915,7 @@ export function PlayScreen({
           title={'Bora jogar?'}
           text={`Bots de 400 a 3000 com personalidade, séries MD3/MD5 e torneios.${engineStatus === 'loading' ? ' Carregando o motor…' : ''}`}
         />
-        <HubItem icon="bot" tone="green" title="Contra o bot" subtitle="Rating de 400 a 3000" onPress={() => setRoute({ name: 'vsbot' })} />
+        <HubItem icon="bot" tone="green" title="Contra o bot" subtitle="20 bots com personalidade e manias" onPress={() => setRoute({ name: 'vsbot' })} />
         <HubItem icon="users" tone="blue" title="Contra um amigo" subtitle="Sala online com link" onPress={onOpenFriend} />
         <HubItem icon="swords" tone="orange" title="Bot x Bot" subtitle="Assista dois bots se enfrentando" onPress={() => setRoute({ name: 'botbot' })} />
         <HubItem icon="trophy" tone="yellow" title="Torneio" subtitle="Local, só de bots ou online" onPress={() => setRoute({ name: 'thub' })} />

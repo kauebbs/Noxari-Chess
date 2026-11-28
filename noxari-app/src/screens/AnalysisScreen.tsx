@@ -1,5 +1,7 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useDesktop } from '../layout';
+import { MoveTable } from '../components/MoveTable';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Chess } from 'chess.js';
 import { BoardArrow, BoardView } from '../components/BoardView';
@@ -49,6 +51,9 @@ const MIN_CLASSIFY_DEPTH = 8; // profundidade mínima das duas avaliações para
 const STORE_LIVE_DEPTH = 10; // a análise ao vivo passa a valer para a classificação a partir daqui
 /** A análise ao vivo chega linha a linha (3 linhas do MultiPV por profundidade): a tela atualiza no máximo a cada 120 ms. */
 const LIVE_UI_INTERVAL_MS = 120;
+/** Largura do painel lateral (lances, professor, botões) no computador. */
+const DESK_PANEL = 420;
+
 /** Resultados da revisão são juntados e aplicados no máximo a cada 400 ms (cada aplicação reclassifica a partida). */
 const REVIEW_FLUSH_MS = 400;
 /** O motor (WebView + WASM de 1,8 MB) é preparado alguns segundos depois da abertura, ou na hora ao abrir a análise. */
@@ -588,6 +593,34 @@ export function AnalysisScreen({
   const lineLength = useRef(0);
   lineLength.current = line.length;
   const goTo = useCallback((i: number) => setIndex(Math.max(0, Math.min(lineLength.current, i))), []);
+
+  // ---------- Teclado (computador): ← → passam os lances, ↑/Home início, ↓/End fim, F gira ----------
+  const sheetsOpenRef = useRef(false);
+  sheetsOpenRef.current = reportOpen || modeSheetOpen || importOpen;
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !visible || typeof window === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || sheetsOpenRef.current) return;
+      const el = document.activeElement as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      const i = stateRef.current.index;
+      let to: number | null = null;
+      if (e.key === 'ArrowLeft') to = i - 1;
+      else if (e.key === 'ArrowRight') to = i + 1;
+      else if (e.key === 'ArrowUp' || e.key === 'Home') to = 0;
+      else if (e.key === 'ArrowDown' || e.key === 'End') to = lineLength.current;
+      else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        setFlipped((f) => !f);
+        return;
+      }
+      if (to === null) return;
+      e.preventDefault();
+      goTo(to);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [visible, goTo]);
   const sans = useMemo(() => line.map((p) => p.san), [line]);
 
   const copyPgn = async () => {
@@ -760,8 +793,8 @@ export function AnalysisScreen({
           .board()
           .flat()
           .find((p) => p && p.type === 'k' && p.color === chess.turn())?.square;
-        setCelebration({ id, type: 'checkmate', square: kingSq ?? 'e1' });
-        const mateDelay = prefs.animation.celebrateCheckmate ? 1500 : 0;
+        setCelebration({ id, type: 'checkmate', square: kingSq ?? 'e1', loser: chess.turn() });
+        const mateDelay = prefs.animation.celebrateCheckmate ? 1800 : 0;
         victoryTimer.current = setTimeout(
           () => setCelebration(victory(lineFinal.result as '1-0' | '0-1', 'XEQUE-MATE')),
           mateDelay
@@ -804,7 +837,11 @@ export function AnalysisScreen({
   // Com a partida revisada, o professor ganha um balão (o tabuleiro encolhe um pouco, sempre do mesmo tanto)
   const coachMode = !!headers && !!lastReviewMode && !review?.running && mainline.length > 0;
   const reserved = 296 + (coachMode ? 46 : 0) + (returnLabel ? 52 : 0) + insets.top + insets.bottom;
-  const boardSize = Math.max(232, Math.floor(Math.min(width, height - reserved, 640) / 8) * 8);
+  const desktop = useDesktop();
+  const boardSize = desktop
+    ? // Computador: o tabuleiro ocupa a altura toda à esquerda; o painel fica à direita
+      Math.max(320, Math.floor(Math.min(height - 150 - insets.top - insets.bottom, width - DESK_PANEL - 72, 880) / 8) * 8)
+    : Math.max(232, Math.floor(Math.min(width, height - reserved, 640) / 8) * 8);
   const panelWidth = Math.min(width, 640);
   const firstMoveNumber = useMemo(() => new Chess(startFen).moveNumber(), [startFen]);
 
@@ -818,6 +855,201 @@ export function AnalysisScreen({
     : { name: whiteName, elo: headers?.WhiteElo, acc: accuracy.w, color: 'w' as const };
   const showAccuracy = !!lastReviewMode;
   const reviewDone = !!lastReviewMode && !review?.running;
+
+  // Partes da tela (montadas em coluna no celular e em duas colunas no computador)
+  const topEl = (
+    <>
+      {/* Topo */}
+      {returnLabel && onReturn ? (
+        <Pressable
+          onPress={onReturn}
+          accessibilityRole="button"
+          accessibilityLabel={returnLabel}
+          style={({ pressed }) => [styles.returnBar, pressed && { opacity: 0.85 }]}
+        >
+          <Icon name="prev" size={18} color={colors.onRed} strokeWidth={2.6} />
+          <Text style={styles.returnText} numberOfLines={1}>
+            {returnLabel}
+          </Text>
+          <Text style={styles.returnHint} numberOfLines={1}>
+            Análise desta partida
+          </Text>
+        </Pressable>
+      ) : null}
+      <View style={styles.topBar}>
+        <IconButton name="home" label="Menu principal" onPress={onOpenMenu} />
+        <View style={styles.titleWrap}>
+          {variation ? (
+            <Pressable
+              onPress={exitVariation}
+              accessibilityLabel="Sair da variante e voltar à partida"
+              style={({ pressed }) => [styles.variantPill, pressed && { opacity: 0.7 }]}
+            >
+              <Icon name="branch" size={13} color={colors.bg} />
+              <Text style={styles.variantText} numberOfLines={1}>
+                VARIANTE
+              </Text>
+              <Icon name="close" size={13} color={colors.bg} strokeWidth={3} />
+            </Pressable>
+          ) : (
+            <LogoMark size={30} />
+          )}
+        </View>
+        <View style={styles.topIcons}>
+          <EngineDot status={engineStatus} />
+          <IconButton
+            name="search"
+            label={liveOn ? 'Desligar análise ao vivo' : 'Ligar análise ao vivo'}
+            onPress={() => {
+              setLiveOn((v) => !v);
+              showToast(liveOn ? 'Análise ao vivo desligada' : 'Análise ao vivo ligada');
+            }}
+            activeColor={colors.mint}
+            active={liveOn}
+          />
+          <IconButton name="copy" label="Copiar PGN" onPress={copyPgn} disabled={line.length === 0} />
+          <IconButton
+            name="import"
+            label="Importar partida"
+            onPress={() => {
+              setImportTab('chesscom');
+              setImportOpen(true);
+            }}
+          />
+          <IconButton name="settings" label="Configurações" onPress={onOpenSettings} />
+        </View>
+      </View>
+    </>
+  );
+  const feedbackEl = (
+    <>
+      {/* Balão do professor / feedback do lance: em cima do tabuleiro */}
+      <View style={[styles.feedback, coachMode && styles.feedbackCoach, desktop && styles.feedbackDesk]}>
+        {engineError ? (
+          <Text style={styles.feedbackError} numberOfLines={2}>
+            Motor: {engineError}
+          </Text>
+        ) : review?.running ? (
+          <View style={{ flex: 1 }}>
+            <Text style={styles.feedbackMuted}>
+              Análise {REVIEW_PRESETS[review.mode].label.toLowerCase()} · {review.done}/{review.total}
+            </Text>
+            <View style={styles.progressTrack}>
+              <View
+                style={[styles.progressFill, { width: `${Math.round((review.done / Math.max(1, review.total)) * 100)}%` }]}
+              />
+            </View>
+          </View>
+        ) : lastPly && displayEval?.result && atLineEnd ? (
+          <Text style={styles.feedbackText}>
+            {lastPly.san} ·{' '}
+            <Text style={{ color: colors.brandText }}>
+              {displayEval.result === '½-½' ? 'Empate' : `Xeque-mate · ${displayEval.result}`}
+            </Text>
+          </Text>
+        ) : coachMode && lastPly && lastCls && coachExplanation ? (
+          <CoachBubble
+            explanation={coachExplanation.ex}
+            kind={lastCls.kind}
+            bestLineSan={coachExplanation.bestLineSan}
+            replySan={coachExplanation.replySan}
+            evalAfter={coachExplanation.evalAfter}
+            onShowBest={() => playLine(index - 1, coachExplanation.ex.bestLine)}
+            onShowReply={() => playLine(index, coachExplanation.ex.reply)}
+          />
+        ) : coachMode && index === 0 ? (
+          <View style={styles.feedbackRow}>
+            <CoachAvatar coachId={aiCfg.coachId} size={46} />
+            <Text style={styles.feedbackText} numberOfLines={3}>
+              Vamos rever a partida lance a lance. Avance com a seta: eu explico cada lance importante.
+            </Text>
+          </View>
+        ) : lastPly && lastCls ? (
+          <View style={styles.feedbackRow}>
+            <MoveBadge kind={lastCls.kind} size={24} />
+            <Text style={styles.feedbackText} numberOfLines={2}>
+              {lastPly.san} <Text style={{ color: lastCls.color }}>{lastCls.label.toLowerCase()}</Text>
+              {bookName ? (
+                <Text style={styles.feedbackMuted}> · {bookName}</Text>
+              ) : uniqueInfo ? (
+                <Text style={styles.feedbackMuted}>
+                  {' '}· único lance; 2ª opção {uniqueInfo.san}
+                  {uniqueInfo.loss !== null ? ` (−${Math.max(0, uniqueInfo.loss).toFixed(1)})` : ' perdia o mate'}
+                </Text>
+              ) : bestSanBefore && !['best', 'great', 'brilliant', 'book'].includes(lastCls.kind) ? (
+                <Text style={styles.feedbackMuted}> · melhor era {bestSanBefore}</Text>
+              ) : null}
+            </Text>
+          </View>
+        ) : lastPly ? (
+          <Text style={styles.feedbackMuted}>
+            {liveOn ? `Analisando ${lastPly.san}…` : `${lastPly.san} · análise ao vivo desligada (lupa)`}
+          </Text>
+        ) : (
+          <Text style={styles.feedbackMuted}>Arraste uma peça ou importe uma partida</Text>
+        )}
+      </View>
+    </>
+  );
+  const boardEl = (
+    <>
+      <PlayerBar {...topPlayer} showAccuracy={showAccuracy} fen={currentFen} pieceSet={prefs.pieceSet} />
+
+      <View style={styles.boardBlock}>
+        <EvalBar
+          evaluation={displayEval}
+          width={boardSize}
+          flipped={flipped}
+          smooth={prefs.animation.evalBarSmooth && prefs.animation.pieceSpeed !== 'off'}
+        />
+        <View style={{ width: boardSize, height: boardSize }}>
+          <BoardView
+            fen={currentFen}
+            size={boardSize}
+            onMove={handleMove}
+            lastMove={lastPly}
+            arrows={arrows}
+            flipped={flipped}
+            theme={theme}
+            pieceSet={prefs.pieceSet}
+            moveBadge={moveBadge}
+            lastMoveColor={lastMoveColor}
+            animation={prefs.animation}
+            veil={!!variation && prefs.variantVeil}
+          />
+          <Celebration
+            event={celebration}
+            size={boardSize}
+            flipped={flipped}
+            intensity={prefs.animation.intensity}
+            pieceSet={prefs.pieceSet}
+            onDone={(id) => setCelebrationRaw((c) => (c?.id === id ? null : c))}
+          />
+        </View>
+      </View>
+
+      <PlayerBar {...bottomPlayer} showAccuracy={showAccuracy} fen={currentFen} pieceSet={prefs.pieceSet} />
+    </>
+  );
+  const toolbarEl = (
+    <>
+    {/* Barra de ícones (sempre no rodapé) */}
+    <View style={styles.toolbar}>
+      <IconButton name="reset" label="Novo tabuleiro" onPress={newBoard} />
+      <IconButton name="flip" label="Girar tabuleiro" onPress={() => setFlipped((f) => !f)} />
+      <IconButton name="first" label="Início" onPress={() => goTo(0)} disabled={index === 0} />
+      <IconButton name="prev" label="Voltar" onPress={() => goTo(index - 1)} disabled={index === 0} big />
+      <IconButton name="next" label="Avançar" onPress={() => goTo(index + 1)} disabled={index >= line.length} big />
+      <IconButton name="last" label="Fim" onPress={() => goTo(line.length)} disabled={index >= line.length} />
+      <IconButton
+        name="review"
+        label="Analisar partida"
+        onPress={() => setModeSheetOpen(true)}
+        active={!!review?.running}
+      />
+    </View>
+    </>
+  );
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
@@ -835,202 +1067,48 @@ export function AnalysisScreen({
         />
       )}
 
-      <View style={[styles.column, { width: panelWidth }]}>
-        {/* Topo */}
-        {returnLabel && onReturn ? (
-          <Pressable
-            onPress={onReturn}
-            accessibilityRole="button"
-            accessibilityLabel={returnLabel}
-            style={({ pressed }) => [styles.returnBar, pressed && { opacity: 0.85 }]}
-          >
-            <Icon name="prev" size={18} color={colors.onRed} strokeWidth={2.6} />
-            <Text style={styles.returnText} numberOfLines={1}>
-              {returnLabel}
-            </Text>
-            <Text style={styles.returnHint} numberOfLines={1}>
-              Análise desta partida
-            </Text>
-          </Pressable>
-        ) : null}
-        <View style={styles.topBar}>
-          <IconButton name="home" label="Menu principal" onPress={onOpenMenu} />
-          <View style={styles.titleWrap}>
-            {variation ? (
-              <Pressable
-                onPress={exitVariation}
-                accessibilityLabel="Sair da variante e voltar à partida"
-                style={({ pressed }) => [styles.variantPill, pressed && { opacity: 0.7 }]}
-              >
-                <Icon name="branch" size={13} color={colors.bg} />
-                <Text style={styles.variantText} numberOfLines={1}>
-                  VARIANTE
-                </Text>
-                <Icon name="close" size={13} color={colors.bg} strokeWidth={3} />
-              </Pressable>
-            ) : (
-              <LogoMark size={30} />
-            )}
-          </View>
-          <View style={styles.topIcons}>
-            <EngineDot status={engineStatus} />
-            <IconButton
-              name="search"
-              label={liveOn ? 'Desligar análise ao vivo' : 'Ligar análise ao vivo'}
-              onPress={() => {
-                setLiveOn((v) => !v);
-                showToast(liveOn ? 'Análise ao vivo desligada' : 'Análise ao vivo ligada');
-              }}
-              activeColor={colors.mint}
-              active={liveOn}
-            />
-            <IconButton name="copy" label="Copiar PGN" onPress={copyPgn} disabled={line.length === 0} />
-            <IconButton
-              name="import"
-              label="Importar partida"
-              onPress={() => {
-                setImportTab('chesscom');
-                setImportOpen(true);
-              }}
-            />
-            <IconButton name="settings" label="Configurações" onPress={onOpenSettings} />
+      {desktop ? (
+        <View style={styles.deskRow}>
+          <View style={[styles.deskBoardCol, { width: boardSize + 24 }]}>{boardEl}</View>
+          <View style={styles.deskPanel}>
+            {topEl}
+            <View style={styles.deskFeedback}>{feedbackEl}</View>
+            <View style={styles.deskMoves}>
+              <MoveTable
+                sans={sans}
+                classifications={classifications}
+                index={index}
+                firstMoveNumber={firstMoveNumber}
+                blackStarts={blackStarts}
+                onSelect={goTo}
+                variationFrom={variation ? variation.from : null}
+              />
+            </View>
+            {toolbarEl}
+            <Text style={styles.deskHint}>Teclado: ← → lances · ↑ ↓ início e fim · F gira o tabuleiro</Text>
           </View>
         </View>
-
-        <View style={styles.middle}>
-          {/* Balão do professor / feedback do lance: em cima do tabuleiro */}
-          <View style={[styles.feedback, coachMode && styles.feedbackCoach]}>
-            {engineError ? (
-              <Text style={styles.feedbackError} numberOfLines={2}>
-                Motor: {engineError}
-              </Text>
-            ) : review?.running ? (
-              <View style={{ flex: 1 }}>
-                <Text style={styles.feedbackMuted}>
-                  Análise {REVIEW_PRESETS[review.mode].label.toLowerCase()} · {review.done}/{review.total}
-                </Text>
-                <View style={styles.progressTrack}>
-                  <View
-                    style={[styles.progressFill, { width: `${Math.round((review.done / Math.max(1, review.total)) * 100)}%` }]}
-                  />
-                </View>
-              </View>
-            ) : lastPly && displayEval?.result && atLineEnd ? (
-              <Text style={styles.feedbackText}>
-                {lastPly.san} ·{' '}
-                <Text style={{ color: colors.brandText }}>
-                  {displayEval.result === '½-½' ? 'Empate' : `Xeque-mate · ${displayEval.result}`}
-                </Text>
-              </Text>
-            ) : coachMode && lastPly && lastCls && coachExplanation ? (
-              <CoachBubble
-                explanation={coachExplanation.ex}
-                kind={lastCls.kind}
-                bestLineSan={coachExplanation.bestLineSan}
-                replySan={coachExplanation.replySan}
-                evalAfter={coachExplanation.evalAfter}
-                onShowBest={() => playLine(index - 1, coachExplanation.ex.bestLine)}
-                onShowReply={() => playLine(index, coachExplanation.ex.reply)}
-              />
-            ) : coachMode && index === 0 ? (
-              <View style={styles.feedbackRow}>
-                <CoachAvatar coachId={aiCfg.coachId} size={46} />
-                <Text style={styles.feedbackText} numberOfLines={3}>
-                  Vamos rever a partida lance a lance. Avance com a seta: eu explico cada lance importante.
-                </Text>
-              </View>
-            ) : lastPly && lastCls ? (
-              <View style={styles.feedbackRow}>
-                <MoveBadge kind={lastCls.kind} size={24} />
-                <Text style={styles.feedbackText} numberOfLines={2}>
-                  {lastPly.san} <Text style={{ color: lastCls.color }}>{lastCls.label.toLowerCase()}</Text>
-                  {bookName ? (
-                    <Text style={styles.feedbackMuted}> · {bookName}</Text>
-                  ) : uniqueInfo ? (
-                    <Text style={styles.feedbackMuted}>
-                      {' '}· único lance; 2ª opção {uniqueInfo.san}
-                      {uniqueInfo.loss !== null ? ` (−${Math.max(0, uniqueInfo.loss).toFixed(1)})` : ' perdia o mate'}
-                    </Text>
-                  ) : bestSanBefore && !['best', 'great', 'brilliant', 'book'].includes(lastCls.kind) ? (
-                    <Text style={styles.feedbackMuted}> · melhor era {bestSanBefore}</Text>
-                  ) : null}
-                </Text>
-              </View>
-            ) : lastPly ? (
-              <Text style={styles.feedbackMuted}>
-                {liveOn ? `Analisando ${lastPly.san}…` : `${lastPly.san} · análise ao vivo desligada (lupa)`}
-              </Text>
-            ) : (
-              <Text style={styles.feedbackMuted}>Arraste uma peça ou importe uma partida</Text>
-            )}
-          </View>
-
-          <PlayerBar {...topPlayer} showAccuracy={showAccuracy} fen={currentFen} pieceSet={prefs.pieceSet} />
-
-          <View style={styles.boardBlock}>
-            <EvalBar
-              evaluation={displayEval}
-              width={boardSize}
-              flipped={flipped}
-              smooth={prefs.animation.evalBarSmooth && prefs.animation.pieceSpeed !== 'off'}
-            />
-            <View style={{ width: boardSize, height: boardSize }}>
-              <BoardView
-                fen={currentFen}
-                size={boardSize}
-                onMove={handleMove}
-                lastMove={lastPly}
-                arrows={arrows}
-                flipped={flipped}
-                theme={theme}
-                pieceSet={prefs.pieceSet}
-                moveBadge={moveBadge}
-                lastMoveColor={lastMoveColor}
-                animation={prefs.animation}
-                veil={!!variation && prefs.variantVeil}
-              />
-              <Celebration
-                event={celebration}
-                size={boardSize}
-                flipped={flipped}
-                intensity={prefs.animation.intensity}
-                pieceSet={prefs.pieceSet}
-                onDone={(id) => setCelebrationRaw((c) => (c?.id === id ? null : c))}
+      ) : (
+        <View style={[styles.column, { width: panelWidth }]}>
+          {topEl}
+          <View style={styles.middle}>
+            {feedbackEl}
+            {boardEl}
+            <View style={styles.moves}>
+              <MoveList
+                sans={sans}
+                classifications={classifications}
+                index={index}
+                firstMoveNumber={firstMoveNumber}
+                blackStarts={blackStarts}
+                onSelect={goTo}
+                variationFrom={variation ? variation.from : null}
               />
             </View>
           </View>
-
-          <PlayerBar {...bottomPlayer} showAccuracy={showAccuracy} fen={currentFen} pieceSet={prefs.pieceSet} />
-
-          <View style={styles.moves}>
-            <MoveList
-              sans={sans}
-              classifications={classifications}
-              index={index}
-              firstMoveNumber={firstMoveNumber}
-              blackStarts={blackStarts}
-              onSelect={goTo}
-              variationFrom={variation ? variation.from : null}
-            />
-          </View>
+          {toolbarEl}
         </View>
-
-        {/* Barra de ícones (sempre no rodapé) */}
-        <View style={styles.toolbar}>
-          <IconButton name="reset" label="Novo tabuleiro" onPress={newBoard} />
-          <IconButton name="flip" label="Girar tabuleiro" onPress={() => setFlipped((f) => !f)} />
-          <IconButton name="first" label="Início" onPress={() => goTo(0)} disabled={index === 0} />
-          <IconButton name="prev" label="Voltar" onPress={() => goTo(index - 1)} disabled={index === 0} big />
-          <IconButton name="next" label="Avançar" onPress={() => goTo(index + 1)} disabled={index >= line.length} big />
-          <IconButton name="last" label="Fim" onPress={() => goTo(line.length)} disabled={index >= line.length} />
-          <IconButton
-            name="review"
-            label="Analisar partida"
-            onPress={() => setModeSheetOpen(true)}
-            active={!!review?.running}
-          />
-        </View>
-      </View>
+      )}
 
       {toast && (
         <View style={[styles.toast, { bottom: 84 + insets.bottom }]} pointerEvents="none">
@@ -1166,6 +1244,48 @@ const styles = themed(() => StyleSheet.create({
   column: {
     flex: 1,
     justifyContent: 'space-between',
+  },
+  deskRow: {
+    flex: 1,
+    width: '100%',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 28,
+    padding: 20,
+  },
+  deskBoardCol: {
+    justifyContent: 'center',
+  },
+  deskPanel: {
+    width: DESK_PANEL,
+    backgroundColor: colors.surface,
+    borderRadius: 22,
+    borderWidth: 2,
+    borderColor: colors.border,
+    borderBottomWidth: 5,
+    paddingVertical: 10,
+    overflow: 'hidden',
+  },
+  deskFeedback: {
+    paddingTop: 4,
+    borderBottomWidth: 2,
+    borderColor: colors.border,
+  },
+  feedbackDesk: {
+    height: undefined,
+    minHeight: 52,
+    marginBottom: 10,
+  },
+  deskMoves: {
+    flex: 1,
+    paddingHorizontal: 8,
+  },
+  deskHint: {
+    textAlign: 'center',
+    color: colors.textMuted,
+    fontFamily: fonts.bold,
+    fontSize: 12,
+    paddingTop: 2,
   },
   middle: {
     flex: 1,

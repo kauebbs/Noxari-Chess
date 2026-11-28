@@ -2,16 +2,9 @@ import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 /**
- * Ajustes da IA local (personalidade dos bots e professores da análise).
- *
- * A IA é só a "voz": quem joga e quem avalia os lances continua sendo o Stockfish.
- * Ela roda no próprio celular (llama.rn). Sem o modelo baixado, o app usa frases prontas.
+ * Ajustes do professor da análise e da voz.
  */
 export interface AiConfig {
-  /** Liga/desliga a IA. Desligada, os bots usam frases prontas. */
-  enabled: boolean;
-  /** Qual modelo usar no celular (ver DEVICE_MODELS). */
-  deviceModel: string;
   /** Professor escolhido para a revisão lance a lance (ver COACHES em coach.ts). */
   coachId: string;
   /** Bots e professor falam em voz alta (voz do próprio celular). */
@@ -19,8 +12,6 @@ export interface AiConfig {
 }
 
 export const DEFAULT_AI: AiConfig = {
-  enabled: true,
-  deviceModel: 'qwen2.5-1.5b',
   coachId: 'didatico',
   voice: true,
 };

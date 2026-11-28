@@ -17,25 +17,28 @@ torneios de quem está no celular.
   - Precisão e rating estimado de cada jogador, gráfico de avaliação e momentos-chave.
   - Revisão lance a lance com o professor explicando o que aconteceu.
   - Variantes livres no tabuleiro, com avaliação do motor.
-- **Jogar contra bots** de vários níveis, cada um com personalidade e chat.
-- **Torneios** contra bots e online, com séries melhor de 3 e melhor de 5.
+- **Jogar contra bots**: 20 bots de 400 a 3000, cada um com personalidade, chat e uma "mania" (repertório
+  de aberturas próprio). Também dá para escolher qualquer rating no nível livre.
+- **Torneios** contra bots e online, em pontos corridos ou mata-mata (com disputa de 3º lugar), e séries
+  melhor de 3 e melhor de 5.
+- **Imagem para compartilhar** no fim de cada partida e do torneio (vencedor, tabuleiro final, pódio).
 - **Jogo online** com amigos por código ou link de convite, inclusive séries e torneios.
 - **Treino de aberturas** a partir de um repertório.
-- **IA local opcional** (só Android, build de desenvolvimento) para dar mais personalidade aos bots e
-  ao professor, e voz para os comentários.
+- **Voz** opcional para o professor e os bots (voz do próprio aparelho).
+- **Versão para computador** no navegador: menu lateral, tabuleiro grande com painel de lances ao lado e
+  atalhos de teclado (← → para passar os lances).
 - Temas claro e escuro, vários tabuleiros e conjuntos de peças.
 
 ## Estrutura do repositório
 
 ```text
-Chess-Analyzer/
+Noxari-Chess/
 ├── noxari-app/        App (Android + web): todo o código fica aqui
 │   ├── App.tsx
-│   ├── src/           telas, componentes, motor, online, IA
+│   ├── src/           telas, componentes, motor, bots, online
 │   ├── public/engine/ Stockfish 19 (WebAssembly) usado na versão web
 │   ├── firebase/      regras do banco de dados
-│   ├── ONLINE.md      como funciona o jogo online e a publicação da versão web
-│   └── IA-LOCAL.md    como gerar o build Android com IA local
+│   └── ONLINE.md      como funciona o jogo online e a publicação da versão web
 └── noxari-web/        Servidor local da versão web (serve o build do app)
     └── server.js
 ```
@@ -84,7 +87,7 @@ eas build --profile development --platform android   # gera o APK de desenvolvim
 npx expo start                                       # liga o app instalado ao seu PC
 ```
 
-O passo a passo completo, com a IA local, está em [`noxari-app/IA-LOCAL.md`](noxari-app/IA-LOCAL.md).
+Depois de instalar o APK no celular, abra o app e escaneie o QR code que aparece no terminal.
 
 ## Tecnologias
 
@@ -93,17 +96,15 @@ O passo a passo completo, com a IA local, está em [`noxari-app/IA-LOCAL.md`](no
 - Stockfish 19 (stockfish.js, WebAssembly)
 - chess.js
 - Firebase (login anônimo e Realtime Database)
-- llama.rn (IA local opcional no Android)
 
 ## Observações
 
 - Precisão e rating estimado são calculados pelo próprio app e não são classificações oficiais.
 - O histórico e as configurações ficam salvos em cada aparelho ou navegador. O que é compartilhado
   entre web e Android são as partidas online, os convites e os torneios.
-- A IA local não roda no navegador; lá os bots e o professor usam as falas prontas do app.
 
 ## Autor
 
 Desenvolvido por [kauebbs](https://github.com/kauebbs).
 
-[github.com/kauebbs/Chess-Analyzer](https://github.com/kauebbs/Chess-Analyzer)
+[github.com/kauebbs/Noxari-Chess](https://github.com/kauebbs/Noxari-Chess)

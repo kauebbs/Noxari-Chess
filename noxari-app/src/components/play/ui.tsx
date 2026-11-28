@@ -4,6 +4,8 @@ import { CapturedRow } from '../Captured';
 import { Icon, IconName } from '../Icon';
 import { colors, fonts, themed } from '../../theme';
 import { clampRating, ratingLabel, RATING_PRESETS } from '../../bots/botPlayer';
+import { BotAvatar } from './BotAvatar';
+import type { RosterBot } from '../../bots/roster';
 
 /** Peças de interface usadas nas telas de jogo (bot, séries, torneios). */
 
@@ -231,9 +233,12 @@ export function PlayerRow({
   score,
   fen,
   pieceSet = 'staunty',
+  roster,
 }: {
   name: string;
   sub?: string;
+  /** Bot do elenco: mostra o ícone dele no lugar do avatar padrão. */
+  roster?: RosterBot | null;
   /** Posição atual: mostra as peças capturadas e a vantagem material. */
   fen?: string;
   pieceSet?: string;
@@ -247,7 +252,7 @@ export function PlayerRow({
   const low = active && time !== null && time < 20000;
   return (
     <View style={ui.playerRow}>
-      <Avatar name={name} color={color} bot={bot} />
+      {roster ? <BotAvatar bot={roster} size={36} radius={10} /> : <Avatar name={name} color={color} bot={bot} />}
       <View style={{ flex: 1 }}>
         <Text style={ui.playerName} numberOfLines={1}>
           {name}

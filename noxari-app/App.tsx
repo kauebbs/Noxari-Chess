@@ -26,6 +26,7 @@ import { AnalysisScreen } from './src/screens/AnalysisScreen';
 import { OnlineScreen } from './src/screens/OnlineScreen';
 import { PlayAction, PlayScreen } from './src/screens/PlayScreen';
 import { NavBar, NavTab } from './src/components/NavBar';
+import { useDesktop } from './src/layout';
 import { SettingsModal } from './src/components/SettingsModal';
 import { codeFromUrl } from './src/online/gameService';
 import { tournamentCodeFromUrl } from './src/online/tournamentService';
@@ -50,6 +51,7 @@ export default function App() {
   // Tipografia Noxari (Nunito). Se a fonte falhar, o app segue com a fonte do sistema.
   const [fontsLoaded, fontError] = useFonts({ Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold, Nunito_900Black });
   const [screen, setScreen] = useState<Screen>('menu');
+  const desktop = useDesktop();
   const [intent, setIntent] = useState<{ action: MenuAction; nonce: number } | null>(null);
   const [summary, setSummary] = useState<AnalysisSummary | null>(null);
   const [loadRequest, setLoadRequest] = useState<{
@@ -259,7 +261,7 @@ export default function App() {
       swipeBusy.current = false;
     });
   }, [enterTick, swipeX, swipeFade]);
-  const swipeable = screen === 'menu' || screen === 'analyze' || (screen === 'play' && playNav.visible && playNav.root);
+  const swipeable = !desktop && (screen === 'menu' || screen === 'analyze' || (screen === 'play' && playNav.visible && playNav.root));
   const swipeState = useRef({ swipeable, navActive, winW, onNav });
   swipeState.current = { swipeable, navActive, winW, onNav };
   const swipe = useMemo(() => {
@@ -355,7 +357,8 @@ export default function App() {
   return (
     <SafeAreaProvider key={themeKey}>
       <StatusBar style={appliedDark ? 'light' : 'dark'} />
-      <View style={styles.root}>
+      <View style={[styles.root, desktop && { flexDirection: 'row' }]}>
+      {desktop && navVisible && <NavBar side active={navActive} onSelect={onNav} />}
       <Animated.View
         style={[styles.stage, { opacity: swipeFade, transform: [{ translateX: swipeX }] }]}
         {...swipe.panHandlers}
@@ -412,7 +415,7 @@ export default function App() {
           </View>
         )}
       </Animated.View>
-      {navVisible && <NavBar active={navActive} onSelect={onNav} />}
+      {!desktop && navVisible && <NavBar active={navActive} onSelect={onNav} />}
       </View>
 
       <SettingsModal

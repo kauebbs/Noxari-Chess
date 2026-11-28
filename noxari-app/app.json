@@ -26,8 +26,7 @@
     },
     "plugins": [
       "expo-asset",
-      "expo-sharing",
-      "llama.rn"
+      "expo-sharing"
     ],
     "backgroundColor": "#FFF5DF",
     "extra": {

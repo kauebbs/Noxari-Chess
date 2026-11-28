@@ -6,7 +6,7 @@ import type { EvalData, MoveKind } from './moveClassifier';
  * (a linha do melhor lance antes e a melhor resposta do adversário depois).
  *
  * Tudo aqui é determinístico: os motivos (peça solta, garfo, cravada, espeto, ataque descoberto,
- * mate, material) saem do tabuleiro, não de uma IA. A IA local, se houver, só reescreve o texto.
+ * mate, material) saem do tabuleiro.
  * O mesmo arquivo é usado pelas skills (scripts) para as explicações baterem com o app.
  */
 

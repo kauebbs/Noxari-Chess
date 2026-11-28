@@ -1,11 +1,8 @@
-import { generate } from './index';
-import type { AiSource, ChatMsg } from './types';
 import { MOVE_KINDS, MoveKind } from '../utils/moveClassifier';
 
 /**
- * Professores da análise. O Stockfish e o classificador do app já decidiram tudo (precisão,
- * categoria de cada lance, melhor lance). O professor só EXPLICA esses fatos em português.
- * A IA nunca avalia posição sozinha: modelo pequeno inventa lance.
+ * Professores da análise. O Stockfish e o classificador do app decidem tudo (precisão, categoria de
+ * cada lance, melhor lance); o professor só apresenta esses fatos em português.
  */
 
 type Side = 'w' | 'b';
@@ -39,7 +36,6 @@ export interface Coach {
   /** Como se apresenta: "professora de xadrez", "treinador de xadrez"… */
   role: string;
   tagline: string;
-  style: string;
 }
 
 export const COACHES: Coach[] = [
@@ -48,21 +44,18 @@ export const COACHES: Coach[] = [
     name: 'Profa. Lia',
     role: 'professora de xadrez',
     tagline: 'Didática, explica o porquê',
-    style: 'Você é uma professora paciente e didática. Explica a ideia por trás de cada erro em linguagem simples.',
   },
   {
     id: 'direto',
     name: 'Mestre Otto',
     role: 'treinador de xadrez',
     tagline: 'Direto e técnico',
-    style: 'Você é um treinador direto e técnico. Frases curtas, sem rodeios, foca no que importa.',
   },
   {
     id: 'motivador',
     name: 'Prof. Davi',
     role: 'treinador de xadrez',
     tagline: 'Motivador, valoriza o que deu certo',
-    style: 'Você é um treinador animado e motivador. Começa pelo que deu certo e transforma os erros em metas.',
   },
 ];
 
@@ -141,51 +134,4 @@ export function automaticExplanation(input: CoachInput, coach: Coach) {
         : 'Dica: volte nos lances marcados, tente achar o melhor lance sozinho e só depois veja a sugestão do motor.';
   out.push(tip);
   return out.join('\n\n');
-}
-
-export interface CoachResult {
-  text: string;
-  source: AiSource;
-}
-
-/** Explicação do professor: IA local se houver, senão a automática. */
-export async function explainGame(input: CoachInput, coach: Coach): Promise<CoachResult> {
-  const audience = input.student
-    ? `Fale diretamente com ${sideName(input, input.student)}, usando "você".`
-    : 'Fale com os dois jogadores.';
-  const system =
-    `Você é ${coach.name}, ${coach.role} no app Noxari Chess. ${coach.style} ` +
-    'Escreva em português do Brasil. Use SOMENTE os fatos fornecidos: não invente lances, variantes, avaliações nem nomes de abertura. ' +
-    'Cite os lances exatamente como aparecem nos fatos. Sem títulos e sem listas longas.';
-  const user =
-    `${factsText(input)}\n\n${audience} ` +
-    'Escreva: 1) um parágrafo curto resumindo a partida; 2) um parágrafo sobre os 2 ou 3 momentos mais importantes, dizendo o que o motor preferia; ' +
-    '3) uma última linha começando com "Para a próxima:" com uma dica prática. Máximo de 140 palavras.';
-  const messages: ChatMsg[] = [
-    { role: 'system', content: system },
-    { role: 'user', content: user },
-  ];
-  const res = await generate(messages, { maxTokens: 320, temperature: 0.5, timeoutMs: 60000 });
-  if (res && res.text.length > 60) return { text: res.text, source: res.source };
-  return { text: automaticExplanation(input, coach), source: 'fallback' };
-}
-
-/**
- * Reescreve a explicação de UM lance no estilo do professor, com a IA local (se houver).
- * Recebe só fatos já calculados (título + motivos do explicador); devolve null sem IA.
- */
-export async function coachMoveText(headline: string, reasons: string[], coach: Coach): Promise<string | null> {
-  const system =
-    `Você é ${coach.name}, ${coach.role} no app Noxari Chess, comentando um lance durante a revisão da partida. ${coach.style} ` +
-    'Escreva em português do Brasil, em no máximo 2 frases curtas, falando com o jogador ("você"). ' +
-    'Use SOMENTE os fatos dados; cite os lances exatamente como aparecem; não invente lances nem avaliações.';
-  const user = `Lance: ${headline}\nFatos:\n${reasons.map((r) => `- ${r}`).join('\n')}`;
-  const res = await generate(
-    [
-      { role: 'system', content: system },
-      { role: 'user', content: user },
-    ],
-    { maxTokens: 90, temperature: 0.5, timeoutMs: 15000 }
-  );
-  return res && res.text.length > 20 ? res.text.replace(/\s+/g, ' ').trim() : null;
 }

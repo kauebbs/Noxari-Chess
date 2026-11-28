@@ -15,6 +15,8 @@ import {
   totalRounds,
   Tournament,
 } from '../../play/tournament';
+import { ShareCardData, ShareCardSheet } from '../ShareCard';
+import { findRosterBot } from '../../bots/roster';
 
 export type MatchAction =
   | { kind: 'button'; label: string; icon: IconName; onPress: () => void; highlight?: boolean }
@@ -37,6 +39,46 @@ export function TournamentView({ t, youIds, matchAction, top }: TournamentViewPr
   useEffect(() => setRoundIdx(t.current), [t.current]);
   const champion = participantOf(t, t.championId);
   const isYou = (id: string | null | undefined) => !!id && youIds.includes(id);
+
+  // Imagem do campeão (pódio com os 3 primeiros)
+  const [shareOpen, setShareOpen] = useState(false);
+  const shareData: ShareCardData | null = (() => {
+    if (!t.finished || !champion) return null;
+    const table = standings(t);
+    const row = (id: string) => table.find((r) => r.id === id);
+    let rest: string[];
+    let detail: (id: string, place: number) => string;
+    if (t.format === 'knockout') {
+      const final = t.rounds[t.rounds.length - 1]?.find((m) => m.b !== null);
+      const vice = final ? (final.a === champion.id ? final.b : final.a) : null;
+      const third = t.thirdId && t.thirdId !== 'draw' ? t.thirdId : null;
+      rest = [
+        ...(vice ? [vice] : []),
+        ...(third ? [third] : []),
+        ...table.map((r) => r.id).filter((id) => id !== champion.id && id !== vice && id !== third),
+      ];
+      detail = (_id, place) => (place === 1 ? 'Campeão' : place === 2 ? 'Vice' : third ? '3º lugar' : 'Semifinal');
+    } else {
+      rest = table.map((r) => r.id).filter((id) => id !== champion.id);
+      detail = (id) => {
+        const pts = row(id)?.points ?? 0;
+        return `${fmt(pts)} ${pts > 0 && pts <= 1 ? 'pt' : 'pts'}`;
+      };
+    }
+    const top = [champion.id, ...rest].slice(0, 3);
+    return {
+      kind: 'champion',
+      tournament: t.name,
+      meta: `${formatLabel(t.format)} · ${bestOfLabel(t.bestOf)} · ${t.participants.length} jogadores`,
+      champion: {
+        name: champion.name,
+        sub: champion.kind === 'bot' ? `Bot · ${champion.rating}` : undefined,
+        roster: champion.kind === 'bot' ? findRosterBot({ name: champion.name }) : null,
+      },
+      isYou: isYou(champion.id),
+      podium: top.map((id, i) => ({ name: participantOf(t, id)?.name ?? '?', detail: detail(id, i + 1) })),
+    };
+  })();
 
   return (
     <View style={{ gap: 12 }}>
@@ -63,8 +105,20 @@ export function TournamentView({ t, youIds, matchAction, top }: TournamentViewPr
             {isYou(champion.id) ? ' (você)' : ''}
           </Text>
           {champion.kind === 'bot' && <Text style={styles.champSub}>Bot · {champion.rating}</Text>}
+          {t.thirdId && t.thirdId !== 'draw' && (
+            <Text style={styles.champSub}>3º lugar: {participantOf(t, t.thirdId)?.name}</Text>
+          )}
+          <Pressable
+            onPress={() => setShareOpen(true)}
+            accessibilityLabel="Baixar imagem do campeão"
+            style={({ pressed }) => [styles.champShare, pressed && { opacity: 0.85 }]}
+          >
+            <Icon name="import" size={16} color={colors.onRed} />
+            <Text style={styles.champShareText}>BAIXAR IMAGEM</Text>
+          </Pressable>
         </View>
       )}
+      <ShareCardSheet visible={shareOpen} data={shareData} onClose={() => setShareOpen(false)} pieceSet="staunty" themeIdx={0} />
 
       {top}
 
@@ -143,6 +197,7 @@ function MatchCard({
 
   return (
     <Card style={{ gap: 8, paddingVertical: 12 }}>
+      {m.third && <Text style={styles.thirdTag}>DISPUTA DE 3º LUGAR</Text>}
       {b ? (
         <>
           {row(a, s.a, m.done && m.winner === a.id)}
@@ -243,6 +298,7 @@ function Bracket({ t, isYou }: { t: Tournament; isYou: (id: string) => boolean }
             };
             return (
               <View key={m.id} style={styles.bMatch}>
+                {m.third && <Text style={[styles.thirdTag, { paddingHorizontal: 8, paddingTop: 6 }]}>3º LUGAR</Text>}
                 {side(m.a, s.a)}
                 <View style={{ height: 1, backgroundColor: colors.border }} />
                 {side(m.b, s.b)}
@@ -286,6 +342,30 @@ const styles = themed(() => ({
     paddingVertical: 18,
     paddingHorizontal: 16,
     gap: 2,
+  },
+  thirdTag: {
+    color: colors.brandText,
+    fontFamily: fonts.condensedHeavy,
+    fontSize: 11,
+    letterSpacing: 1.5,
+  },
+  champShare: {
+    marginTop: 12,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 6,
+    backgroundColor: colors.red,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderBottomWidth: 3,
+    borderBottomColor: colors.redDark,
+  },
+  champShareText: {
+    color: colors.onRed,
+    fontFamily: fonts.condensedHeavy,
+    fontSize: 13,
+    letterSpacing: 1,
   },
   champLabel: {
     color: colors.bg,

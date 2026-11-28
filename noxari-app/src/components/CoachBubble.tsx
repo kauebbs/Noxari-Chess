@@ -27,7 +27,7 @@ const BAD: MoveKind[] = ['inaccuracy', 'mistake', 'miss', 'blunder'];
 
 /**
  * O professor comentando o lance atual, no estilo da Revisão do Chess.com: rosto + balão.
- * O texto vem do explicador (motivos tirados do tabuleiro); com a IA local, o professor reescreve no jeito dele.
+ * O texto vem do explicador (motivos tirados do tabuleiro e do Stockfish).
  * Toque no balão: abre a explicação completa, com as linhas e os botões para ver no tabuleiro.
  */
 export function CoachBubble({ explanation, kind, bestLineSan, replySan, evalAfter, onShowBest, onShowReply }: Props) {
@@ -37,12 +37,11 @@ export function CoachBubble({ explanation, kind, bestLineSan, replySan, evalAfte
   const info = MOVE_KINDS[kind];
   const factual = explanation.reasons.join(' ');
 
-  // O texto vem só do explicador (fatos do Stockfish). A reescrita pela IA pequena saía confusa e às vezes
-  // errada, então ficou de fora: a IA só dá voz ao comentário.
+  // O texto vem só do explicador (fatos do Stockfish)
   const key = `${explanation.headline}|${coach.id}`;
   const text = factual;
 
-  // Fala o comentário (espera a pessoa parar de passar lances; se a IA reescrever, fala a versão nova)
+  // Fala o comentário (espera a pessoa parar de passar lances)
   useEffect(() => {
     const t = setTimeout(() => speak(`${explanation.headline}. ${text}`, coach.id), 700);
     return () => clearTimeout(t);
@@ -147,8 +146,7 @@ export function CoachBubble({ explanation, kind, bestLineSan, replySan, evalAfte
             ))}
           </View>
           <Text style={styles.note}>
-            Os motivos saem do tabuleiro e do Stockfish. Com a IA local ligada (Ajustes › IA), o professor reescreve a
-            explicação no jeito dele.
+            Os motivos saem do tabuleiro e do Stockfish.
           </Text>
         </ScrollView>
       </Sheet>
