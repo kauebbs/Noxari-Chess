@@ -108,3 +108,5 @@ Depois de instalar o APK no celular, abra o app e escaneie o QR code que aparece
 Desenvolvido por [kauebbs](https://github.com/kauebbs).
 
 [github.com/kauebbs/Noxari-Chess](https://github.com/kauebbs/Noxari-Chess)
+
+[github.com/kauebbs/Chess-Analyzer](https://github.com/kauebbs/Chess-Analyzer)
