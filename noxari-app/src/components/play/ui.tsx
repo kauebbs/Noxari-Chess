@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { CapturedRow } from '../Captured';
 import { Icon, IconName } from '../Icon';
@@ -6,6 +6,7 @@ import { colors, fonts, themed } from '../../theme';
 import { clampRating, ratingLabel, RATING_PRESETS } from '../../bots/botPlayer';
 import { BotAvatar } from './BotAvatar';
 import type { RosterBot } from '../../bots/roster';
+import { TC_CLASSES, TC_OPTIONS, tcOption, TcClass } from '../../timeControls';
 
 /** Peças de interface usadas nas telas de jogo (bot, séries, torneios). */
 
@@ -161,6 +162,51 @@ export function Chips<T extends string | number>({
           </Text>
         </Pressable>
       ))}
+    </View>
+  );
+}
+
+/** Seletor de ritmo: primeiro a classe (Livre, Bullet, Blitz, Rápidas), depois o tempo dentro dela. */
+export function TimePicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+  const current = tcOption(value);
+  const [cls, setCls] = useState<TcClass>(current.cls);
+  useEffect(() => setCls(tcOption(value).cls), [value]);
+  const pickClass = (c: (typeof TC_CLASSES)[number]) => {
+    setCls(c.id);
+    if (current.cls !== c.id) onChange(c.fallback);
+  };
+  const info = TC_CLASSES.find((c) => c.id === cls)!;
+  const opts = TC_OPTIONS.filter((o) => o.cls === cls);
+  return (
+    <View style={{ gap: 10 }}>
+      <View style={ui.tcClasses}>
+        {TC_CLASSES.map((c) => {
+          const on = c.id === cls;
+          return (
+            <Pressable
+              key={c.id}
+              onPress={() => pickClass(c)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              accessibilityLabel={`Ritmo ${c.label}`}
+              style={[ui.tcClass, on && ui.tcClassOn]}
+            >
+              <Icon name={c.id === 'livre' ? 'play' : c.id === 'bullet' ? 'zap' : c.id === 'blitz' ? 'gauge' : 'clock'} size={16} color={on ? colors.onRed : colors.textDim} />
+              <Text style={[ui.tcClassText, on && ui.tcClassTextOn]} numberOfLines={1}>
+                {c.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {cls === 'livre' ? (
+        <Text style={ui.tcHint}>Sem relógio: pense o quanto quiser.</Text>
+      ) : (
+        <>
+          <Chips options={opts.map(({ id, label }) => ({ id, label }))} value={value} onChange={onChange} />
+          <Text style={ui.tcHint}>{info.label}: {info.hint} para cada jogador. O segundo número são os segundos ganhos a cada lance.</Text>
+        </>
+      )}
     </View>
   );
 }
@@ -510,6 +556,24 @@ export const ui = themed(() => StyleSheet.create({
   chipTextActive: {
     color: colors.brandText,
   },
+  tcClasses: { flexDirection: 'row', gap: 6 },
+  tcClass: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderBottomWidth: 4,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceAlt,
+  },
+  tcClassOn: { backgroundColor: colors.red, borderColor: colors.forest },
+  tcClassText: { color: colors.textDim, fontSize: 13, fontFamily: fonts.condensedHeavy },
+  tcClassTextOn: { color: colors.onRed },
+  tcHint: { color: colors.textMuted, fontSize: 12, fontFamily: 'Nunito_700Bold', lineHeight: 17 },
   segment: {
     flexDirection: 'row',
     gap: 8,

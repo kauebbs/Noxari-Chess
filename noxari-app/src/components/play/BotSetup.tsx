@@ -6,7 +6,7 @@ import { Icon } from '../Icon';
 import { BotAvatar } from './BotAvatar';
 import { ROSTER, rosterBot } from '../../bots/roster';
 import { PERSONALITIES } from '../../ai/personalities';
-import { Card, Chips, FieldLabel, Header, Label, PrimaryButton, RatingPicker, ui } from './ui';
+import { Card, Chips, FieldLabel, Header, Label, PrimaryButton, RatingPicker, TimePicker, ui } from './ui';
 import { colors } from '../../theme';
 import type { BestOf } from '../../play/tournament';
 import type { WatchSpeed } from './BotGame';
@@ -18,13 +18,8 @@ export const BEST_OF_OPTIONS: { id: BestOf; label: string }[] = [
   { id: 5, label: 'MD5' },
 ];
 
-export const TC_OPTIONS: { id: string; label: string; tc: { minutes: number; increment: number } | null }[] = [
-  { id: 'none', label: 'Livre', tc: null },
-  { id: '3+2', label: '3+2', tc: { minutes: 3, increment: 2 } },
-  { id: '5+0', label: '5+0', tc: { minutes: 5, increment: 0 } },
-  { id: '10+0', label: '10+0', tc: { minutes: 10, increment: 0 } },
-  { id: '15+10', label: '15+10', tc: { minutes: 15, increment: 10 } },
-];
+export { TC_OPTIONS, TC_CLASSES, tcOption, tcName } from '../../timeControls';
+export type { TcClass } from '../../timeControls';
 
 export interface VsBotSettings {
   /** Bot do elenco; null = nível livre (só o rating). */
@@ -95,7 +90,7 @@ export function VsBotSetup({
           <FieldLabel>Formato (as cores trocam a cada jogo da série)</FieldLabel>
           <Chips options={BEST_OF_OPTIONS} value={s.bestOf} onChange={(v) => set('bestOf', v)} />
           <FieldLabel>Tempo</FieldLabel>
-          <Chips options={TC_OPTIONS.map(({ id, label }) => ({ id, label }))} value={s.tcId} onChange={(v) => set('tcId', v)} />
+          <TimePicker value={s.tcId} onChange={(v) => set('tcId', v)} />
         </Card>
 
         <PrimaryButton icon="play" label="JOGAR" onPress={() => onStart(s)} />

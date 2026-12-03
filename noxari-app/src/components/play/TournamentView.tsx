@@ -6,6 +6,8 @@ import { colors, fonts, themed } from '../../theme';
 import {
   bestOfLabel,
   formatLabel,
+  groupLetter,
+  groupStandings,
   Match,
   participantOf,
   pendingGame,
@@ -48,7 +50,7 @@ export function TournamentView({ t, youIds, matchAction, top }: TournamentViewPr
     const row = (id: string) => table.find((r) => r.id === id);
     let rest: string[];
     let detail: (id: string, place: number) => string;
-    if (t.format === 'knockout') {
+    if (t.format !== 'roundrobin') {
       const final = t.rounds[t.rounds.length - 1]?.find((m) => m.b !== null);
       const vice = final ? (final.a === champion.id ? final.b : final.a) : null;
       const third = t.thirdId && t.thirdId !== 'draw' ? t.thirdId : null;
@@ -69,7 +71,7 @@ export function TournamentView({ t, youIds, matchAction, top }: TournamentViewPr
     return {
       kind: 'champion',
       tournament: t.name,
-      meta: `${formatLabel(t.format)} · ${bestOfLabel(t.bestOf)} · ${t.participants.length} jogadores`,
+      meta: `${formatLabel(t.format, t.lowerBracket)} · ${bestOfLabel(t.bestOf)} · ${t.participants.length} jogadores`,
       champion: {
         name: champion.name,
         sub: champion.kind === 'bot' ? `Bot · ${champion.rating}` : undefined,
@@ -87,7 +89,7 @@ export function TournamentView({ t, youIds, matchAction, top }: TournamentViewPr
           {t.name}
         </Text>
         <Text style={styles.tMeta}>
-          {formatLabel(t.format).toUpperCase()} · {bestOfLabel(t.bestOf).toUpperCase()} · {t.participants.length} JOGADORES
+          {formatLabel(t.format, t.lowerBracket).toUpperCase()} · {bestOfLabel(t.bestOf).toUpperCase()} · {t.participants.length} JOGADORES
         </Text>
         {!t.finished && (
           <Text style={styles.tRound}>
@@ -126,7 +128,7 @@ export function TournamentView({ t, youIds, matchAction, top }: TournamentViewPr
         {(
           [
             ['round', 'RODADAS'],
-            ['table', t.format === 'roundrobin' ? 'CLASSIFICAÇÃO' : 'CHAVE'],
+            ['table', t.format === 'roundrobin' ? 'CLASSIFICAÇÃO' : t.format === 'groups' ? 'GRUPOS E CHAVE' : 'CHAVE'],
           ] as const
         ).map(([id, label]) => (
           <Pressable key={id} onPress={() => setTab(id)} style={[styles.tab, tab === id && styles.tabActive]}>
@@ -150,6 +152,17 @@ export function TournamentView({ t, youIds, matchAction, top }: TournamentViewPr
         </>
       ) : t.format === 'roundrobin' ? (
         <StandingsTable t={t} isYou={isYou} />
+      ) : t.format === 'groups' ? (
+        <View style={{ gap: 12 }}>
+          {(t.groups ?? []).map((_, g) => (
+            <StandingsTable key={g} t={t} isYou={isYou} group={g} />
+          ))}
+          {t.koStart !== undefined ? (
+            <Bracket t={t} isYou={isYou} from={t.koStart} />
+          ) : (
+            <Text style={styles.legend}>O mata-mata aparece aqui quando os grupos terminarem.</Text>
+          )}
+        </View>
       ) : (
         <Bracket t={t} isYou={isYou} />
       )}
@@ -198,6 +211,8 @@ function MatchCard({
   return (
     <Card style={{ gap: 8, paddingVertical: 12 }}>
       {m.third && <Text style={styles.thirdTag}>DISPUTA DE 3º LUGAR</Text>}
+      {m.group !== undefined && <Text style={styles.thirdTag}>GRUPO {groupLetter(m.group)}</Text>}
+      {m.bracket && <Text style={[styles.thirdTag, m.bracket === 'lower' && { color: colors.orange }]}>{BRACKET_TAG[m.bracket]}</Text>}
       {b ? (
         <>
           {row(a, s.a, m.done && m.winner === a.id)}
@@ -234,10 +249,12 @@ function MatchCard({
   );
 }
 
-function StandingsTable({ t, isYou }: { t: Tournament; isYou: (id: string) => boolean }) {
-  const rows = standings(t);
+function StandingsTable({ t, isYou, group }: { t: Tournament; isYou: (id: string) => boolean; group?: number }) {
+  const rows = group === undefined ? standings(t) : groupStandings(t, group);
+  const pass = group === undefined ? 0 : t.qualify ?? 0;
   return (
     <Card style={{ gap: 0, paddingHorizontal: 10 }}>
+      {group !== undefined && <Text style={[styles.thirdTag, { paddingTop: 2, paddingBottom: 4 }]}>GRUPO {groupLetter(group)}</Text>}
       <View style={[styles.tr, styles.trHead]}>
         <Text style={[styles.th, { width: 22 }]}>#</Text>
         <Text style={[styles.th, { flex: 1 }]}>JOGADOR</Text>
@@ -251,8 +268,8 @@ function StandingsTable({ t, isYou }: { t: Tournament; isYou: (id: string) => bo
       {rows.map((r, i) => {
         const p = participantOf(t, r.id)!;
         return (
-          <View key={r.id} style={[styles.tr, isYou(r.id) && { backgroundColor: colors.surfaceAlt }]}>
-            <Text style={[styles.td, { width: 22, color: i === 0 ? colors.mint : colors.textDim }]}>{i + 1}</Text>
+          <View key={r.id} style={[styles.tr, isYou(r.id) && { backgroundColor: colors.surfaceAlt }, i < pass && { borderLeftWidth: 3, borderLeftColor: colors.red }]}>
+            <Text style={[styles.td, { width: 22, color: i === 0 || i < pass ? colors.mint : colors.textDim }]}>{i + 1}</Text>
             <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               {p.kind === 'bot' && <Icon name="bot" size={14} color={colors.textMuted} />}
               <Text style={[styles.td, { flexShrink: 1 }]} numberOfLines={1}>
@@ -268,15 +285,23 @@ function StandingsTable({ t, isYou }: { t: Tournament; isYou: (id: string) => bo
           </View>
         );
       })}
-      <Text style={styles.legend}>Vitória no confronto 1 · empate ½ · desempate por pontos nos jogos</Text>
+      <Text style={styles.legend}>
+        {group === undefined
+          ? 'Vitória no confronto 1 · empate ½ · desempate por pontos nos jogos'
+          : pass === 1
+            ? 'O 1º colocado (marcado) passa para o mata-mata'
+            : `Os ${pass} primeiros (marcados) passam para o mata-mata`}
+      </Text>
     </Card>
   );
 }
 
-function Bracket({ t, isYou }: { t: Tournament; isYou: (id: string) => boolean }) {
+const BRACKET_TAG = { upper: 'CHAVE SUPERIOR', lower: 'CHAVE INFERIOR', grand: 'GRANDE FINAL', reset: 'FINAL DECISIVA' } as const;
+
+function Bracket({ t, isYou, from = 0 }: { t: Tournament; isYou: (id: string) => boolean; from?: number }) {
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingBottom: 4 }}>
-      {t.rounds.map((round, ri) => (
+      {t.rounds.map((round, ri) => ri < from ? null : (
         <View key={ri} style={{ width: 170, gap: 8, justifyContent: 'space-around' }}>
           <Text style={styles.bracketTitle}>{roundName(t, ri).toUpperCase()}</Text>
           {round.map((m) => {
@@ -299,6 +324,11 @@ function Bracket({ t, isYou }: { t: Tournament; isYou: (id: string) => boolean }
             return (
               <View key={m.id} style={styles.bMatch}>
                 {m.third && <Text style={[styles.thirdTag, { paddingHorizontal: 8, paddingTop: 6 }]}>3º LUGAR</Text>}
+                {m.bracket && (
+                  <Text style={[styles.thirdTag, { paddingHorizontal: 8, paddingTop: 6 }, m.bracket === 'lower' && { color: colors.orange }]}>
+                    {BRACKET_TAG[m.bracket]}
+                  </Text>
+                )}
                 {side(m.a, s.a)}
                 <View style={{ height: 1, backgroundColor: colors.border }} />
                 {side(m.b, s.b)}

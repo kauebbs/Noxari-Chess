@@ -1,0 +1,6 @@
+data/
+runs/
+out/
+out_*/
+*.pth
+__pycache__/

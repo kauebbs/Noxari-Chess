@@ -28,7 +28,7 @@ export function AnalyzeHub({ onAction, onOpenMenu, current, prefs, onPosition }:
       <Header title="ANALISAR" icon="home" onBack={onOpenMenu} />
       <ScrollView style={ui.scroll} contentContainerStyle={ui.content}>
         <MascotHero
-          pose="pensa"
+          pose="lupa"
           tone="blue"
           title={'Vamos entender\nsua partida?'}
           text="Stockfish 19 no aparelho: precisão, lance a lance e o porquê de cada erro."
@@ -39,7 +39,7 @@ export function AnalyzeHub({ onAction, onOpenMenu, current, prefs, onPosition }:
         <PosterRow badge="import" tone="green" title="Chess.com" subtitle="Suas partidas pelo usuário" onPress={() => onAction('chesscom')} />
         <PosterRow badge="import" tone="forest" title="Lichess" subtitle="Suas partidas pelo usuário" onPress={() => onAction('lichess')} />
         <PosterRow badge="paste" tone="orange" title="Colar PGN" subtitle="De qualquer site ou arquivo" onPress={() => onAction('pgn')} />
-        <PosterRow badge="camera" tone="yellow" title="Escanear tabuleiro" subtitle="Foto de um tabuleiro real ou print" onPress={() => setScanner(true)} />
+        <PosterRow badge="camera" tone="yellow" title="Escanear tabuleiro" subtitle="Foto de um tabuleiro real ou print" soon onPress={() => setScanner(true)} />
         <PosterRow badge="board" tone="blue" title="Tabuleiro livre" subtitle="Monte e explore lances" onPress={() => onAction('free')} />
         <PosterRow badge="layers" tone="yellow" title="Treino de aberturas" subtitle="Seu repertório, montado com suas partidas" onPress={() => setTrainer(true)} />
       </ScrollView>

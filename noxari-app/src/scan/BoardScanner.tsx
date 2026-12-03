@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Chess } from 'chess.js';
@@ -6,12 +6,15 @@ import { Header, PrimaryButton, SecondaryButton } from '../components/play/ui';
 import { Icon } from '../components/Icon';
 import { Piece } from '../components/Piece';
 import { Mascot } from '../components/Mascot';
-import { cameraAvailable, gridToPlacement, pickBoardPhoto, recognizeBoard, ScanError } from './recognize';
+import { cameraAvailable, findCorners, gridToPlacement, loadPhoto, orientGrid, pickBoardPhoto, readPieces, ScanError } from './recognize';
+import { CornerEditor } from './CornerEditor';
+import type { Pt, RGBA } from './vision';
 import { BOARD_THEMES, colors, fonts, themed } from '../theme';
 
 /**
- * Escanear tabuleiro: foto (câmera ou galeria) → a IA lê as peças → a pessoa confere e corrige →
- * a posição abre na análise. Também serve para montar uma posição à mão.
+ * Escanear tabuleiro (offline): foto (câmera ou galeria) → acha os 4 cantos (a pessoa ajusta) →
+ * lê as peças → a pessoa confere e corrige → a posição abre na análise.
+ * Também serve para montar uma posição à mão.
  */
 
 type Grid = string[][]; // [linha 0 = 8ª fileira][coluna 0 = coluna a]; '.' = vazio
@@ -69,8 +72,11 @@ export function BoardScanner({
   onClose: () => void;
   onAnalyze: (fen: string, orientation: 'white' | 'black') => void;
 }) {
-  const { width } = useWindowDimensions();
-  const [stage, setStage] = useState<'start' | 'reading' | 'edit'>('start');
+  const { width, height } = useWindowDimensions();
+  const [stage, setStage] = useState<'start' | 'reading' | 'corners' | 'edit'>('start');
+  const [readingText, setReadingText] = useState('');
+  const img = useRef<RGBA | null>(null);
+  const [corners, setCorners] = useState<Pt[]>([]);
   const [photo, setPhoto] = useState<string | null>(null);
   const [grid, setGrid] = useState<Grid>(parsePlacement(START));
   const [turn, setTurn] = useState<'w' | 'b'>('w');
@@ -81,6 +87,7 @@ export function BoardScanner({
   const reset = () => {
     setStage('start');
     setPhoto(null);
+    img.current = null;
     setNote(null);
     setTool('x');
   };
@@ -100,21 +107,41 @@ export function BoardScanner({
     }
     if (!shot) return;
     setPhoto(shot.uri);
+    setReadingText('Procurando o tabuleiro…');
     setStage('reading');
     try {
-      const r = await recognizeBoard(shot.base64);
-      if (!r.boardFound) {
-        setGrid(parsePlacement(EMPTY));
-        setNote({ text: 'Não achei um tabuleiro nessa foto. Tente outra foto ou monte a posição à mão.', tone: 'error' });
-      } else {
-        setGrid(parsePlacement(r.placement));
-        setNote({ text: 'Confira as peças: toque numa casa para trocar. A leitura pode errar uma peça ou outra.', tone: 'info' });
-      }
+      await new Promise((r) => setTimeout(r, 30));
+      const photoImg = loadPhoto(shot.base64);
+      img.current = photoImg;
+      setCorners(await findCorners(photoImg));
+      setNote(null);
+      setStage('corners');
     } catch (e: any) {
-      setGrid(parsePlacement(START));
       setNote({ text: e instanceof ScanError ? e.message : String(e?.message ?? e), tone: 'error' });
+      setStage('start');
     }
-    setStage('edit');
+  };
+
+  const read = async () => {
+    if (!img.current) return;
+    setReadingText('Lendo as peças…');
+    setStage('reading');
+    try {
+      const r = await readPieces(img.current, corners);
+      setGrid(orientGrid(r.rows, r.whiteSide));
+      setBlackView(false);
+      setNote({
+        text:
+          r.unsure > 0
+            ? `Confira as peças: em ${r.unsure} ${r.unsure === 1 ? 'casa eu fiquei' : 'casas eu fiquei'} na dúvida. Toque numa casa para trocar.`
+            : 'Confira as peças e toque numa casa para trocar o que estiver errado.',
+        tone: 'info',
+      });
+      setStage('edit');
+    } catch (e: any) {
+      setNote({ text: e instanceof ScanError ? e.message : String(e?.message ?? e), tone: 'error' });
+      setStage('corners');
+    }
   };
 
   const manual = () => {
@@ -188,7 +215,11 @@ export function BoardScanner({
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={close}>
       <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
-        <Header title={stage === 'edit' ? 'CONFERIR POSIÇÃO' : 'ESCANEAR TABULEIRO'} icon="close" onBack={stage === 'edit' ? reset : close} />
+        <Header
+          title={stage === 'edit' ? 'CONFERIR POSIÇÃO' : stage === 'corners' ? 'AJUSTAR CANTOS' : 'ESCANEAR TABULEIRO'}
+          icon="close"
+          onBack={stage === 'edit' || stage === 'corners' ? reset : close}
+        />
 
         {stage === 'start' && (
           <ScrollView contentContainerStyle={styles.page}>
@@ -198,7 +229,7 @@ export function BoardScanner({
               A Nox lê as peças e monta a posição no app. Funciona com tabuleiro de verdade, livro ou print de tela.
             </Text>
             <View style={styles.tips}>
-              {['Foto de cima, com o tabuleiro inteiro', 'Boa luz, sem reflexo', 'Corte deixando só o tabuleiro'].map((t) => (
+              {['O tabuleiro inteiro na foto, sem cortar cantos', 'Boa luz, sem reflexo', 'De cima ou do lado de um jogador'].map((t) => (
                 <View key={t} style={styles.tipRow}>
                   <Icon name="check" size={16} color={colors.brandText} />
                   <Text style={styles.tip}>{t}</Text>
@@ -215,7 +246,7 @@ export function BoardScanner({
                 <Text style={styles.linkText}>Montar a posição à mão</Text>
               </Pressable>
             </View>
-            <Text style={styles.small}>A foto é enviada para a IA do Google (Gemini) só para ler as peças. Precisa de internet.</Text>
+            <Text style={styles.small}>A leitura acontece no próprio aparelho: a foto não sai do celular e funciona sem internet.</Text>
           </ScrollView>
         )}
 
@@ -223,9 +254,31 @@ export function BoardScanner({
           <View style={[styles.page, { flex: 1, justifyContent: 'center' }]}>
             {photo && <Image source={{ uri: photo }} style={styles.photo} resizeMode="cover" />}
             <ActivityIndicator size="large" color={colors.red} />
-            <Text style={styles.title}>Lendo o tabuleiro…</Text>
+            <Text style={styles.title}>{readingText}</Text>
             <Text style={styles.text}>Leva alguns segundos.</Text>
           </View>
+        )}
+
+        {stage === 'corners' && photo && img.current && (
+          <ScrollView contentContainerStyle={[styles.page, { gap: 12 }]} scrollEnabled={false}>
+            <Text style={styles.note}>
+              Arraste as 4 bolinhas até os cantos das casas (sem a borda do tabuleiro). A grade branca tem que bater com as casas.
+            </Text>
+            <CornerEditor
+              uri={photo}
+              imgW={img.current.width}
+              imgH={img.current.height}
+              corners={corners}
+              onChange={setCorners}
+              width={Math.min(width - 32, 528)}
+              maxHeight={Math.max(260, height - 330)}
+            />
+            {note && <Text style={[styles.note, note.tone === 'error' && styles.noteError]}>{note.text}</Text>}
+            <View style={{ alignSelf: 'stretch', gap: 10 }}>
+              <PrimaryButton icon="search" label="LER PEÇAS" onPress={read} />
+              <SecondaryButton icon="camera" label="OUTRA FOTO" onPress={reset} />
+            </View>
+          </ScrollView>
         )}
 
         {stage === 'edit' && (

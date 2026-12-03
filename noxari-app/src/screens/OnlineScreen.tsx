@@ -47,7 +47,6 @@ import {
   seriesAfter,
   subscribeGame,
   subscribePresence,
-  TIME_CONTROLS,
   trackPresence,
 } from '../online/gameService';
 import { copyText } from '../services/share';
@@ -58,6 +57,9 @@ import { ChatLine, ChatSheet, UnreadDot } from '../components/play/ChatSheet';
 import { playSound } from '../services/sounds';
 import { MascotHero, PosterHeading } from '../components/poster';
 import { CapturedRow, materialFromFen } from '../components/Captured';
+import { TimePicker } from '../components/play/ui';
+import { tcOption, tcText } from '../timeControls';
+import { Mascot } from '../components/Mascot';
 
 /** Se há peças capturadas por `color` ou vantagem dela (para trocar o status pelas capturas). */
 function materialShown(fen: string, color: Color) {
@@ -131,7 +133,7 @@ export function OnlineScreen({
 
   // Opções do lobby
   const [colorChoice, setColorChoice] = useState<Color | 'random'>('random');
-  const [tcIdx, setTcIdx] = useState(3);
+  const [tcId, setTcId] = useState('10+0');
   const [bestOf, setBestOf] = useState<1 | 3 | 5>(1);
   const [joinInput, setJoinInput] = useState('');
 
@@ -236,7 +238,7 @@ export function OnlineScreen({
       const c = await createGame(
         name,
         colorChoice,
-        TIME_CONTROLS[tcIdx],
+        (() => { const o = tcOption(tcId); return o.tc ? { label: o.label, ...o.tc } : null; })(),
         bestOf > 1 ? { series: { bestOf: bestOf as 3 | 5, game: 1, score: {} } } : undefined
       );
       setFlipped(false);
@@ -529,13 +531,7 @@ export function OnlineScreen({
             </View>
 
             <Text style={styles.fieldLabel}>Tempo</Text>
-            <View style={styles.chips}>
-              {TIME_CONTROLS.map((tc, i) => (
-                <Pressable key={i} onPress={() => setTcIdx(i)} style={[styles.chip, tcIdx === i && styles.chipActive]}>
-                  <Text style={[styles.chipText, tcIdx === i && styles.chipTextActive]}>{tc ? tc.label : 'Livre'}</Text>
-                </Pressable>
-              ))}
-            </View>
+            <TimePicker value={tcId} onChange={setTcId} />
 
             <Text style={styles.fieldLabel}>Formato</Text>
             <View style={styles.chips}>
@@ -602,7 +598,8 @@ export function OnlineScreen({
       <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
         <Header title={game.tournament ? 'TORNEIO' : 'ASSISTINDO'} onHome={onOpenMenu} />
         <ScrollView style={styles.scroll} contentContainerStyle={[styles.lobby, { alignItems: 'center', paddingTop: 36 }]}>
-          <View style={{ flexDirection: 'row', gap: 6 }}>
+          <Mascot pose="dorme" height={110} />
+          <View style={{ flexDirection: 'row', gap: 6, marginTop: 8 }}>
             {me ? (
               <Piece setId={prefs.pieceSet} color={me} type="k" size={64} />
             ) : (
@@ -619,7 +616,7 @@ export function OnlineScreen({
             {me
               ? `${vs ? `Contra ${vs} · ` : ''}você joga de ${me === 'w' ? 'brancas' : 'pretas'}`
               : 'A partida aparece aqui assim que os dois entrarem na mesa.'}
-            {game.clock ? ` · ${game.clock.initial / 60000}+${game.clock.increment / 1000}` : ''}
+            {game.clock ? ` · ${tcText({ minutes: game.clock.initial / 60000, increment: game.clock.increment / 1000 })}` : ''}
           </Text>
           <ActivityIndicator color={colors.mint} style={{ marginTop: 28 }} />
           <Text style={styles.hint}>

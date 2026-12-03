@@ -173,7 +173,7 @@ function GameCard({ d, u, pieceSet, themeIdx }: { d: Extract<ShareCardData, { ki
   const winner = d.result === '1-0' ? d.white : d.result === '0-1' ? d.black : null;
   const title = draw ? 'EMPATE' : d.you === 'won' ? 'VITÓRIA!' : 'VITÓRIA DE';
   const big = draw ? `${d.white.name} × ${d.black.name}` : d.you === 'won' ? `${winner!.name}` : winner!.name;
-  const pose: MascotPose = draw ? 'pensa' : d.you === 'lost' ? 'tonta' : 'festa';
+  const pose: MascotPose = draw ? 'pensa' : d.you === 'lost' ? 'triste' : 'festa';
   const boardSize = 200 * u;
   const flipped = d.youColor === 'b';
   const plies = d.moves.length;
@@ -291,7 +291,7 @@ function ChampionCard({ d, u }: { d: Extract<ShareCardData, { kind: 'champion' }
           >
             <Icon name="trophy" size={42 * u} color={C.ink} strokeWidth={2.2} />
           </View>
-          <Mascot pose="rei" height={96 * u} />
+          <Mascot pose="trofeu" height={96 * u} />
         </View>
         <Text style={{ fontFamily: FONT_FILES.black, fontSize: 12 * u, letterSpacing: 3 * u, color: C.greenDark, marginTop: 10 * u }}>
           {d.isYou ? 'VOCÊ É CAMPEÃO!' : 'CAMPEÃO DO TORNEIO'}

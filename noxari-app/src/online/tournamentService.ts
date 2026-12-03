@@ -26,7 +26,7 @@ export interface OnlineTournamentDoc {
   host: string;
   name: string;
   status: 'lobby' | 'running' | 'finished';
-  settings: { format: Format; bestOf: BestOf; tc: { minutes: number; increment: number } | null; thirdPlace?: boolean };
+  settings: { format: Format; bestOf: BestOf; tc: { minutes: number; increment: number } | null; thirdPlace?: boolean; lowerBracket?: boolean; groupCount?: number; qualify?: number };
   players: Record<string, OnlinePlayer>;
   state: Tournament | null;
   results: Record<string, { result: GameResult; reason?: string; pgn?: string; by?: string }>;
@@ -90,6 +90,9 @@ function fromSnapshot(code: string, v: any): OnlineTournamentDoc | null {
       bestOf: v.settings?.bestOf ?? 1,
       tc: v.settings?.tc ?? null,
       thirdPlace: !!v.settings?.thirdPlace,
+      lowerBracket: !!v.settings?.lowerBracket,
+      groupCount: v.settings?.groupCount ?? 2,
+      qualify: v.settings?.qualify ?? 2,
     },
     players: v.players ?? {},
     state,
@@ -107,6 +110,9 @@ export async function createOnlineTournament(opts: {
   tc: { minutes: number; increment: number } | null;
   bots: { name: string; rating: number }[];
   thirdPlace?: boolean;
+  lowerBracket?: boolean;
+  groupCount?: number;
+  qualify?: number;
 }): Promise<string> {
   return guard(() => createOnlineTournamentRaw(opts));
 }
@@ -129,7 +135,7 @@ async function createOnlineTournamentRaw(opts: Parameters<typeof createOnlineTou
         host: uid,
         name: opts.name || 'Torneio',
         status: 'lobby',
-        settings: { format: opts.format, bestOf: opts.bestOf, tc: opts.tc, thirdPlace: !!opts.thirdPlace },
+        settings: { format: opts.format, bestOf: opts.bestOf, tc: opts.tc, thirdPlace: !!opts.thirdPlace, lowerBracket: !!opts.lowerBracket, groupCount: opts.groupCount ?? 2, qualify: opts.qualify ?? 2 },
         players,
       };
     });

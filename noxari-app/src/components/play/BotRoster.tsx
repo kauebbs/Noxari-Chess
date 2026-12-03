@@ -4,8 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Icon } from '../Icon';
 import { Piece } from '../Piece';
 import { BotAvatar } from './BotAvatar';
-import { Chips, FieldLabel, Header, PrimaryButton, ui } from './ui';
-import { BEST_OF_OPTIONS, TC_OPTIONS, VsBotSettings } from './BotSetup';
+import { Chips, FieldLabel, Header, PrimaryButton, TimePicker, ui } from './ui';
+import { BEST_OF_OPTIONS, tcName, VsBotSettings } from './BotSetup';
 import { botsInTier, rosterBot, ROSTER, RosterBot, TIERS } from '../../bots/roster';
 import { PERSONALITIES } from '../../ai/personalities';
 import { colors, fonts, themed } from '../../theme';
@@ -46,7 +46,7 @@ export function BotRoster({
   const tile = Math.floor((pageW - 32 - gap * (cols - 1)) / cols);
 
   const bestLabel = BEST_OF_OPTIONS.find((o) => o.id === s.bestOf)?.label ?? '';
-  const tcLabel = TC_OPTIONS.find((o) => o.id === s.tcId)?.label ?? '';
+  const tcLabel = tcName(s.tcId);
 
   return (
     <SafeAreaView style={ui.screen} edges={['top', 'bottom']}>
@@ -132,7 +132,7 @@ export function BotRoster({
             <FieldLabel>Formato (as cores trocam a cada jogo da série)</FieldLabel>
             <Chips options={BEST_OF_OPTIONS} value={s.bestOf} onChange={(v) => set('bestOf', v)} />
             <FieldLabel>Tempo</FieldLabel>
-            <Chips options={TC_OPTIONS.map(({ id, label }) => ({ id, label }))} value={s.tcId} onChange={(v) => set('tcId', v)} />
+            <TimePicker value={s.tcId} onChange={(v) => set('tcId', v)} />
           </View>
         )}
         <View style={styles.footerRow}>

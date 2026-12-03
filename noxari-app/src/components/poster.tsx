@@ -78,11 +78,14 @@ export function PosterRow({
   icon = 'next',
   badge,
   tone = 'green',
+  soon = false,
 }: {
   index?: string;
   title: string;
   subtitle?: string;
   onPress: () => void;
+  /** Recurso ainda em construção: aparece apagado, com selo, e não abre. */
+  soon?: boolean;
   icon?: IconName;
   badge?: IconName;
   tone?: Tone;
@@ -90,9 +93,15 @@ export function PosterRow({
 }) {
   const t = toneColors(tone);
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title}>
+    <Pressable
+      onPress={soon ? undefined : onPress}
+      disabled={soon}
+      accessibilityRole="button"
+      accessibilityLabel={soon ? `${title}, em desenvolvimento` : title}
+      accessibilityState={{ disabled: soon }}
+    >
       {({ pressed }) => (
-        <View style={[row.box, pressed && row.pressed]}>
+        <View style={[row.box, pressed && !soon && row.pressed, soon && row.soon]}>
           {badge ? (
             <View style={[row.badge, { backgroundColor: t.fill, borderColor: t.edge }]}>
               <Icon name={badge} size={22} color={t.fg} strokeWidth={2.2} />
@@ -102,13 +111,18 @@ export function PosterRow({
             <Text style={row.title} numberOfLines={1}>
               {title}
             </Text>
-            {subtitle ? (
+            {soon && (
+              <View style={row.soonTag}>
+                <Text style={row.soonText}>EM DESENVOLVIMENTO</Text>
+              </View>
+            )}
+            {subtitle && !soon ? (
               <Text style={row.sub} numberOfLines={1}>
                 {subtitle}
               </Text>
             ) : null}
           </View>
-          <Icon name={icon} size={18} color={colors.textMuted} strokeWidth={2.2} />
+          {!soon && <Icon name={icon} size={18} color={colors.textMuted} strokeWidth={2.2} />}
         </View>
       )}
     </Pressable>
@@ -256,6 +270,9 @@ const row = themed(() => ({
     borderBottomWidth: 2,
     marginBottom: 2,
   },
+  soon: { opacity: 0.55, borderStyle: 'dashed' as const },
+  soonTag: { alignSelf: 'flex-start' as const, marginTop: 3, backgroundColor: colors.yellow, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 },
+  soonText: { color: '#2B2A1F', fontFamily: fonts.condensedHeavy, fontSize: 9.5, letterSpacing: 0.4 },
   badge: {
     width: 46,
     height: 46,

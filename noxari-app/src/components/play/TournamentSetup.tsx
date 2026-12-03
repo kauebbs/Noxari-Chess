@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Icon } from '../Icon';
-import { Card, Chips, FieldLabel, Header, Label, PrimaryButton, ui } from './ui';
+import { Card, Chips, FieldLabel, Header, Label, PrimaryButton, TimePicker, ui } from './ui';
 import { colors, fonts, themed } from '../../theme';
 import { clampRating, ratingLabel } from '../../bots/botPlayer';
 import { rosterNear } from '../../bots/roster';
+import { fitGroups } from '../../play/tournament';
 import type { BestOf, Format } from '../../play/tournament';
 import { BEST_OF_OPTIONS, TC_OPTIONS } from './BotSetup';
 
@@ -18,10 +19,25 @@ export interface TournamentSettings {
   yourName: string;
   /** Mata-mata: disputa de 3º lugar entre os perdedores das semifinais. */
   thirdPlace: boolean;
+  /** Mata-mata: chave inferior (eliminação dupla). */
+  lowerBracket?: boolean;
+  /** Fase de grupos: quantos grupos e quantos passam de cada um. */
+  groupCount?: number;
+  qualify?: number;
   bots: { name: string; rating: number }[];
 }
 
 export const MAX_PLAYERS = 16;
+
+/** Como os grupos vão ficar com o número atual de participantes. */
+function groupHint(s: TournamentSettings) {
+  const n = s.bots.length + (s.youPlay ? 1 : 0);
+  if (n < 3) return 'Precisa de pelo menos 3 participantes.';
+  const { groups, qualify } = fitGroups(n, { groups: s.groupCount ?? 2, qualify: s.qualify ?? 2 });
+  const size = Math.floor(n / groups);
+  const sizes = n % groups ? `${size} a ${size + 1}` : `${size}`;
+  return `Com ${n} participantes: ${groups} ${groups === 1 ? 'grupo' : 'grupos'} de ${sizes}, ${groups * qualify} vão para o mata-mata.`;
+}
 
 /** Bots do elenco (com as manias deles) em ratings crescentes. */
 export function defaultBots(n: number, from = 800, step = 300) {
@@ -85,6 +101,7 @@ export function TournamentSetup({
             options={[
               { id: 'roundrobin' as Format, label: 'Pontos corridos' },
               { id: 'knockout' as Format, label: 'Mata-mata' },
+              { id: 'groups' as Format, label: 'Grupos' },
             ]}
             value={s.format}
             onChange={(v) => set('format', v)}
@@ -92,9 +109,51 @@ export function TournamentSetup({
           <Text style={ui.hint}>
             {s.format === 'roundrobin'
               ? 'Todos jogam contra todos; quem somar mais pontos é campeão.'
-              : 'Quem perde o confronto sai. Empate na série vai para jogos de desempate.'}
+              : s.format === 'groups'
+                ? 'Cada grupo joga em pontos corridos; os melhores de cada grupo vão para o mata-mata.'
+                : s.lowerBracket
+                ? 'Quem perde uma vez cai para a chave inferior; duas derrotas e está fora. Os campeões das duas chaves fazem a grande final.'
+                : 'Quem perde o confronto sai. Empate na série vai para jogos de desempate.'}
           </Text>
           {s.format === 'knockout' && (
+            <View style={styles.youRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.youTitle}>Chave inferior</Text>
+                <Text style={styles.youHint}>Eliminação dupla: cada um só sai depois de perder duas vezes</Text>
+              </View>
+              <Switch
+                value={!!s.lowerBracket}
+                onValueChange={(v) => set('lowerBracket', v)}
+                trackColor={{ false: colors.border, true: colors.mintDark }}
+                thumbColor={s.lowerBracket ? colors.mint : colors.textDim}
+                accessibilityLabel="Chave inferior"
+              />
+            </View>
+          )}
+          {s.format === 'groups' && (
+            <>
+              <FieldLabel>Grupos</FieldLabel>
+              <Chips
+                options={[
+                  { id: 2, label: '2 grupos' },
+                  { id: 4, label: '4 grupos' },
+                ]}
+                value={s.groupCount ?? 2}
+                onChange={(v) => set('groupCount', v)}
+              />
+              <FieldLabel>Passam de cada grupo</FieldLabel>
+              <Chips
+                options={[
+                  { id: 1, label: 'Só o 1º' },
+                  { id: 2, label: '1º e 2º' },
+                ]}
+                value={s.qualify ?? 2}
+                onChange={(v) => set('qualify', v)}
+              />
+              <Text style={ui.hint}>{groupHint(s)}</Text>
+            </>
+          )}
+          {((s.format === 'knockout' && !s.lowerBracket) || s.format === 'groups') && (
             <View style={styles.youRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.youTitle}>Disputa de 3º lugar</Text>
@@ -112,7 +171,7 @@ export function TournamentSetup({
           <FieldLabel>Cada confronto</FieldLabel>
           <Chips options={BEST_OF_OPTIONS} value={s.bestOf} onChange={(v) => set('bestOf', v)} />
           <FieldLabel>Tempo das partidas com pessoas</FieldLabel>
-          <Chips options={TC_OPTIONS.map(({ id, label }) => ({ id, label }))} value={s.tcId} onChange={(v) => set('tcId', v)} />
+          <TimePicker value={s.tcId} onChange={(v) => set('tcId', v)} />
         </Card>
 
         <Card>

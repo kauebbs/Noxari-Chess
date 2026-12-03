@@ -6,6 +6,7 @@ import { StockfishBridge, StockfishHandle, EngineStatus } from '../engine/Stockf
 import { Icon, IconName } from '../components/Icon';
 import { BotGame, Side, WatchSpeed } from '../components/play/BotGame';
 import { BotBotSettings, BotBotSetup, TC_OPTIONS, VsBotSettings, VsBotSetup } from '../components/play/BotSetup';
+import { tcText } from '../timeControls';
 import { BotRoster } from '../components/play/BotRoster';
 import { rosterBot } from '../bots/roster';
 import { defaultBots, TournamentSettings, TournamentSetup } from '../components/play/TournamentSetup';
@@ -29,6 +30,8 @@ import { botName, ratingLabel } from '../bots/botPlayer';
 import {
   bestOfLabel,
   createTournament,
+  formatLabel,
+  matchName,
   GameResult,
   Match,
   newMatch,
@@ -245,7 +248,10 @@ export function PlayScreen({
       ...(s.youPlay ? [{ id: YOU, name: s.yourName.trim() || myName, kind: 'human' as const, rating: 1500 }] : []),
       ...s.bots.map((b, i) => ({ id: `b${i + 1}`, name: b.name, kind: 'bot' as const, rating: b.rating })),
     ];
-    saveLocal({ t: createTournament(s.name.trim() || 'Torneio', participants, s.format, s.bestOf, s.thirdPlace), tcId: s.tcId });
+    saveLocal({ t: createTournament(s.name.trim() || 'Torneio', participants, s.format, s.bestOf, s.thirdPlace, !!s.lowerBracket, {
+        groups: s.groupCount ?? 2,
+        qualify: s.qualify ?? 2,
+      }), tcId: s.tcId });
     setRoute({ name: 'tlocal' });
   };
 
@@ -306,7 +312,7 @@ export function PlayScreen({
       mode: 'single',
       tc: watch ? null : tcById(cur.tcId),
       speed: 'normal',
-      title: `${roundName(cur.t, cur.t.current).toUpperCase()}${m.bestOf > 1 ? ` · JOGO ${p.gameIndex + 1}` : ''}`,
+      title: `${matchName(cur.t, m).toUpperCase()}${m.bestOf > 1 ? ` · JOGO ${p.gameIndex + 1}` : ''}`,
       back: { name: 'tlocal' },
       onSingleResult: (result, reason, pgn) => recordLocal(p.matchId, p.gameIndex, result, { reason, pgn }),
       nextInSeries: () => {
@@ -372,6 +378,9 @@ export function PlayScreen({
         tc: tcById(s.tcId),
         bots: s.bots,
         thirdPlace: s.thirdPlace,
+        lowerBracket: !!s.lowerBracket,
+        groupCount: s.groupCount ?? 2,
+        qualify: s.qualify ?? 2,
       });
       setRoute({ name: 'tonline', code });
     } catch (e: any) {
@@ -473,7 +482,10 @@ export function PlayScreen({
     try {
       await writeState(
         online.code,
-        createTournament(online.name, participants, online.settings.format, online.settings.bestOf, !!online.settings.thirdPlace)
+        createTournament(online.name, participants, online.settings.format, online.settings.bestOf, !!online.settings.thirdPlace, !!online.settings.lowerBracket, {
+          groups: online.settings.groupCount ?? 2,
+          qualify: online.settings.qualify ?? 2,
+        })
       );
     } catch (e: any) {
       showToast(e?.message ?? 'Não foi possível começar');
@@ -509,7 +521,7 @@ export function PlayScreen({
               mode: 'single',
               tc: doc.settings.tc,
               speed: 'normal',
-              title: `${roundName(t, t.current).toUpperCase()}${m.bestOf > 1 ? ` · JOGO ${p.index + 1}` : ''}`,
+              title: `${matchName(t, m).toUpperCase()}${m.bestOf > 1 ? ` · JOGO ${p.index + 1}` : ''}`,
               back: { name: 'tonline', code: doc.code },
               onSingleResult: (result, reason) => {
                 reportResult(doc.code, key, result, { reason }).catch(() => showToast('Não foi possível enviar o resultado'));
@@ -747,8 +759,8 @@ export function PlayScreen({
               <Icon name="trophy" size={36} color={colors.mint} />
               <Text style={ui.heroTitle}>{doc.name}</Text>
               <Text style={ui.heroText}>
-                {doc.settings.format === 'roundrobin' ? 'Pontos corridos' : 'Mata-mata'} · {bestOfLabel(doc.settings.bestOf)}
-                {doc.settings.tc ? ` · ${doc.settings.tc.minutes}+${doc.settings.tc.increment}` : ''}
+                {formatLabel(doc.settings.format, doc.settings.lowerBracket)} · {bestOfLabel(doc.settings.bestOf)}
+                {doc.settings.tc ? ` · ${tcText(doc.settings.tc)}` : ''}
               </Text>
             </View>
             <Card style={{ alignItems: 'center' }}>
@@ -840,7 +852,7 @@ export function PlayScreen({
       <SafeAreaView style={ui.screen} edges={['top', 'bottom']}>
         <Header title="TORNEIO" onBack={() => setRoute({ name: 'hub' })} />
         <ScrollView style={ui.scroll} contentContainerStyle={ui.content} keyboardShouldPersistTaps="handled">
-          <MascotHero pose="oculos" tone="yellow" side="left" title="Torneios" text="Pontos corridos ou mata-mata, em partida única, MD3 ou MD5." mascotHeight={112} />
+          <MascotHero pose="trofeu" tone="yellow" side="left" title="Torneios" text="Pontos corridos, mata-mata, eliminação dupla ou fase de grupos, em partida única, MD3 ou MD5." mascotHeight={112} />
 
           {localT && (
             <HubItem

@@ -4,7 +4,7 @@
  */
 
 export type GameResult = '1-0' | '0-1' | '1/2-1/2';
-export type Format = 'roundrobin' | 'knockout';
+export type Format = 'roundrobin' | 'knockout' | 'groups';
 export type BestOf = 1 | 3 | 5;
 
 export interface Participant {
@@ -39,6 +39,10 @@ export interface Match {
   done: boolean;
   /** Disputa de 3º lugar (mata-mata): joga junto com a final. */
   third?: boolean;
+  /** Eliminação dupla: em que chave está a partida. */
+  bracket?: 'upper' | 'lower' | 'grand' | 'reset';
+  /** Fase de grupos: índice do grupo (0 = A). */
+  group?: number;
 }
 
 export interface Tournament {
@@ -56,6 +60,32 @@ export interface Tournament {
   thirdPlace?: boolean;
   /** Vencedor da disputa de 3º lugar. */
   thirdId?: string | null;
+  /** Mata-mata com chave inferior (eliminação dupla): quem perde uma vez cai para a chave de baixo. */
+  lowerBracket?: boolean;
+  /** Fase de grupos: ids de cada grupo, a tabela de jogos de cada um e quantos passam por grupo. */
+  groups?: string[][];
+  groupSchedules?: [string, string | null][][][];
+  qualify?: number;
+  /** Índice da primeira rodada do mata-mata (depois dos grupos). */
+  koStart?: number;
+}
+
+export interface GroupOptions {
+  /** Quantos grupos (2 ou 4). */
+  groups: number;
+  /** Quantos passam de cada grupo (1 ou 2). */
+  qualify: number;
+}
+
+export const groupLetter = (g: number) => 'ABCDEFGH'[g] ?? String(g + 1);
+
+/** Ajusta grupos/classificados ao número de jogadores (cada grupo com pelo menos 2, e mais gente do que passa). */
+export function fitGroups(n: number, opt: GroupOptions): GroupOptions {
+  let groups = Math.max(1, Math.min(opt.groups, Math.floor(n / 2)));
+  while (groups > 1 && Math.floor(n / groups) < 2) groups--;
+  const smallest = Math.floor(n / groups);
+  const qualify = Math.max(1, Math.min(opt.qualify, smallest - 1));
+  return { groups, qualify };
 }
 
 const MAX_TIEBREAK_GAMES = 4;
@@ -184,8 +214,11 @@ export function createTournament(
   participants: Participant[],
   format: Format,
   bestOf: BestOf,
-  thirdPlace = false
+  thirdPlace = false,
+  lowerBracket = false,
+  groupOpt: GroupOptions = { groups: 2, qualify: 2 }
 ): Tournament {
+  const double = format === 'knockout' && lowerBracket && participants.length >= 3;
   const t: Tournament = {
     name,
     format,
@@ -195,8 +228,26 @@ export function createTournament(
     current: 0,
     finished: false,
     championId: null,
-    ...(format === 'knockout' && thirdPlace ? { thirdPlace: true, thirdId: null } : {}),
+    ...(format === 'knockout' && thirdPlace && !double ? { thirdPlace: true, thirdId: null } : {}),
+    ...(double ? { lowerBracket: true, thirdId: null } : {}),
+    ...(format === 'groups' && thirdPlace ? { thirdPlace: true, thirdId: null } : {}),
   };
+  if (format === 'groups') {
+    const { groups, qualify } = fitGroups(participants.length, groupOpt);
+    // Sorteio em "serpentina" pelo rating: os mais fortes ficam em grupos diferentes
+    const seeded = [...participants].sort((x, y) => seedValue(y) - seedValue(x));
+    const g: string[][] = Array.from({ length: groups }, () => []);
+    seeded.forEach((p, i) => {
+      const row = Math.floor(i / groups);
+      const col = i % groups;
+      g[row % 2 === 0 ? col : groups - 1 - col].push(p.id);
+    });
+    t.groups = g;
+    t.qualify = qualify;
+    t.groupSchedules = g.map((ids) => roundRobinSchedule(ids));
+    t.rounds.push(groupRound(t, 0));
+    return advance(t);
+  }
   if (format === 'roundrobin') {
     t.schedule = roundRobinSchedule(participants.map((p) => p.id));
     t.rounds.push(t.schedule[0].map(([a, b], i) => newMatch(`r1m${i + 1}`, 1, a, b, bestOf, false)));
@@ -211,7 +262,8 @@ export function createTournament(
       const b = seeded[order[i + 1] - 1];
       const first = a ?? b;
       const second = a && b ? b : undefined;
-      matches.push(newMatch(`r1m${i / 2 + 1}`, 1, first.id, second ? second.id : null, bestOf, true));
+      const m = newMatch(`r1m${i / 2 + 1}`, 1, first.id, second ? second.id : null, bestOf, true);
+      matches.push(double ? { ...m, bracket: 'upper' } : m);
     }
     t.rounds.push(matches);
   }
@@ -245,7 +297,11 @@ export function advance(t: Tournament): Tournament {
     if (!round || !round.every((m) => m.done)) break;
     next = JSON.parse(JSON.stringify(next));
     const r = next.current + 1; // número da próxima rodada (base 1 = r + 1)
-    if (next.format === 'roundrobin') {
+    if (next.format === 'groups' && next.koStart === undefined) {
+      advanceGroups(next, r);
+    } else if (next.lowerBracket) {
+      advanceDouble(next, r);
+    } else if (next.format === 'roundrobin') {
       if (next.schedule && r < next.schedule.length) {
         next.rounds.push(next.schedule[r].map(([a, b], i) => newMatch(`r${r + 1}m${i + 1}`, r + 1, a, b, next.bestOf, false)));
         next.current = r;
@@ -282,6 +338,167 @@ export function advance(t: Tournament): Tournament {
   return next;
 }
 
+// ---------- Fase de grupos ----------
+
+/** Partidas da rodada r de todos os grupos (grupos menores podem ter menos rodadas). */
+function groupRound(t: Tournament, r: number): Match[] {
+  const out: Match[] = [];
+  (t.groupSchedules ?? []).forEach((sched, g) => {
+    (sched[r] ?? []).forEach(([a, b], i) => {
+      out.push({ ...newMatch(`g${g + 1}r${r + 1}m${i + 1}`, r + 1, a, b, t.bestOf, false), group: g });
+    });
+  });
+  return out;
+}
+
+const groupRoundsCount = (t: Tournament) => Math.max(0, ...(t.groupSchedules ?? []).map((s) => s.length));
+
+/** Classificação de um grupo (só os jogos dele). */
+export function groupStandings(t: Tournament, g: number): StandingRow[] {
+  const ids = t.groups?.[g] ?? [];
+  return standingsOf(t, t.rounds.flat().filter((m) => m.group === g), ids);
+}
+
+function advanceGroups(t: Tournament, r: number) {
+  if (r < groupRoundsCount(t)) {
+    t.rounds.push(groupRound(t, r));
+    t.current = r;
+    return;
+  }
+  // Fim dos grupos: monta o mata-mata com os classificados
+  const G = t.groups?.length ?? 0;
+  const Q = t.qualify ?? 1;
+  const table = Array.from({ length: G }, (_, g) => groupStandings(t, g).map((row) => row.id));
+  let firstRound: [string, string | null][] = [];
+  if (Q === 2 && G % 2 === 0) {
+    // Cruzamento clássico: 1º do A x 2º do B, 1º do B x 2º do A… (os dois do mesmo grupo só se cruzam na final)
+    const top: [string, string | null][] = [];
+    const bottom: [string, string | null][] = [];
+    for (let g = 0; g < G; g += 2) {
+      top.push([table[g][0], table[g + 1][1]]);
+      bottom.push([table[g + 1][0], table[g][1]]);
+    }
+    firstRound = [...top, ...bottom];
+  } else {
+    // Ordem de cabeça de chave: todos os 1º colocados, depois os 2º… (com folga se faltar gente)
+    const all = table.flatMap((rows, g) => rows.slice(0, Q).map((id, place) => ({ id, place, g })));
+    all.sort((x, y) => x.place - y.place || x.g - y.g);
+    let size = 2;
+    while (size < all.length) size *= 2;
+    const order = bracketOrder(size);
+    for (let i = 0; i < order.length; i += 2) {
+      const a = all[order[i] - 1];
+      const b = all[order[i + 1] - 1];
+      const first = a ?? b;
+      if (!first) continue;
+      firstRound.push([first.id, a && b ? b.id : null]);
+    }
+  }
+  if (firstRound.length === 0) {
+    t.finished = true;
+    t.championId = table[0]?.[0] ?? null;
+    return;
+  }
+  if (firstRound.length === 1 && firstRound[0][1] === null) {
+    t.finished = true;
+    t.championId = firstRound[0][0];
+    return;
+  }
+  t.koStart = r;
+  t.rounds.push(firstRound.map(([a, b], i) => newMatch(`r${r + 1}m${i + 1}`, r + 1, a, b, t.bestOf, true)));
+  t.current = r;
+}
+
+// ---------- Eliminação dupla ----------
+
+const loserOf = (m: Match) => (m.b === null || !m.winner || m.winner === 'draw' ? null : m.winner === m.a ? m.b : m.a);
+
+/**
+ * Próxima rodada da eliminação dupla (muda `t` no lugar).
+ * - Chave superior: vencedores seguem na ordem da chave, como no mata-mata normal.
+ * - Chave inferior: quem sobreviveu na inferior + quem acabou de perder na superior, cruzados para evitar revanche.
+ * - Quando cada chave tem um só jogador: grande final. Se o vindo da inferior vencer, os dois têm uma derrota
+ *   e jogam a final decisiva.
+ */
+function advanceDouble(t: Tournament, r: number) {
+  const round = t.rounds[t.current];
+  const gf = round.find((m) => m.bracket === 'grand');
+  const reset = round.find((m) => m.bracket === 'reset');
+  if (reset) {
+    t.finished = true;
+    t.championId = reset.winner;
+    return;
+  }
+  if (gf) {
+    const upperChamp = gf.a;
+    if (gf.winner === upperChamp) {
+      t.finished = true;
+      t.championId = upperChamp;
+    } else {
+      t.rounds.push([{ ...newMatch(`r${r + 1}gf2`, r + 1, gf.b as string, upperChamp, t.bestOf, true), bracket: 'reset' }]);
+      t.current = r;
+    }
+    return;
+  }
+
+  // Derrotas de cada um até aqui: 0 = chave superior, 1 = chave inferior, 2 = fora
+  const losses = new Map<string, number>(t.participants.map((p) => [p.id, 0]));
+  for (const m of t.rounds.flat()) {
+    const l = loserOf(m);
+    if (l) losses.set(l, (losses.get(l) ?? 0) + 1);
+  }
+  const upperSurvivors = round.filter((m) => m.bracket === 'upper').map((m) => m.winner as string);
+  const upperAlive: string[] = upperSurvivors.length ? upperSurvivors : lastUpperChampion(t);
+  const newDrops = round.filter((m) => m.bracket === 'upper').map(loserOf).filter(Boolean) as string[];
+  const lowerSurvivors = round.filter((m) => m.bracket === 'lower').map((m) => m.winner as string);
+  // quem está na inferior mas não jogou nesta rodada (esperando adversário)
+  const inRound = new Set(round.flatMap((m) => [m.a, m.b]));
+  const waiting = t.participants.map((p) => p.id).filter((id) => losses.get(id) === 1 && !inRound.has(id));
+  const S = [...lowerSurvivors, ...waiting];
+  const lowerPool = [...S, ...newDrops];
+
+  const matches: Match[] = [];
+  if (upperAlive.length > 1) {
+    for (let i = 0; i < upperAlive.length; i += 2) {
+      matches.push({ ...newMatch(`r${r + 1}m${i / 2 + 1}`, r + 1, upperAlive[i], upperAlive[i + 1] ?? null, t.bestOf, true), bracket: 'upper' });
+    }
+  }
+  if (lowerPool.length > 1) {
+    // Os de cima (recém-caídos) enfrentam os sobreviventes de trás para frente: menos chance de revanche
+    const D = [...newDrops].reverse();
+    const order: string[] = [];
+    const n = Math.max(S.length, D.length);
+    for (let i = 0; i < n; i++) {
+      if (S[i]) order.push(S[i]);
+      if (D[i]) order.push(D[i]);
+    }
+    for (let i = 0, k = 1; i < order.length; i += 2, k++) {
+      matches.push({ ...newMatch(`r${r + 1}l${k}`, r + 1, order[i], order[i + 1] ?? null, t.bestOf, true), bracket: 'lower' });
+    }
+  } else if (upperAlive.length === 1 && lowerPool.length === 1) {
+    // 3º lugar = quem perdeu a última partida da chave inferior
+    const lastLower = [...t.rounds].reverse().flat().find((m) => m.bracket === 'lower' && m.b !== null);
+    t.thirdId = lastLower ? loserOf(lastLower) : null;
+    matches.push({ ...newMatch(`r${r + 1}gf`, r + 1, upperAlive[0], lowerPool[0], t.bestOf, true), bracket: 'grand' });
+  }
+  if (!matches.length) {
+    t.finished = true;
+    t.championId = upperAlive[0] ?? lowerPool[0] ?? null;
+    return;
+  }
+  t.rounds.push(matches);
+  t.current = r;
+}
+
+/** Campeão da chave superior quando a rodada atual só teve partidas da inferior. */
+function lastUpperChampion(t: Tournament): string[] {
+  for (let i = t.current; i >= 0; i--) {
+    const up = t.rounds[i].filter((m) => m.bracket === 'upper');
+    if (up.length) return up.map((m) => m.winner as string);
+  }
+  return [];
+}
+
 export interface PendingGame {
   matchId: string;
   gameIndex: number;
@@ -314,10 +531,14 @@ export interface StandingRow {
 
 /** Classificação: pontos por confronto (V=1, E=½), depois pontos em jogos e Sonneborn-Berger. */
 export function standings(t: Tournament): StandingRow[] {
+  return standingsOf(t, t.rounds.flat(), t.participants.map((p) => p.id));
+}
+
+function standingsOf(t: Tournament, matches: Match[], ids: string[]): StandingRow[] {
   const rows = new Map<string, StandingRow>(
-    t.participants.map((p) => [p.id, { id: p.id, played: 0, wins: 0, draws: 0, losses: 0, points: 0, gamePoints: 0, tiebreak: 0 }])
+    ids.map((id) => [id, { id, played: 0, wins: 0, draws: 0, losses: 0, points: 0, gamePoints: 0, tiebreak: 0 }])
   );
-  const finished: Match[] = t.rounds.flat().filter((m) => m.done && m.b !== null);
+  const finished: Match[] = matches.filter((m) => m.done && m.b !== null && rows.has(m.a) && rows.has(m.b));
   for (const m of finished) {
     const ra = rows.get(m.a)!;
     const rb = rows.get(m.b!)!;
@@ -363,6 +584,21 @@ export const participantOf = (t: Tournament, id: string | null | undefined) =>
 /** Nome da rodada no mata-mata (Final, Semifinal…). */
 export function roundName(t: Tournament, roundIdx: number) {
   if (t.format === 'roundrobin') return `Rodada ${roundIdx + 1}`;
+  if (t.format === 'groups') {
+    if (t.koStart === undefined || roundIdx < t.koStart) return `Grupos · rodada ${roundIdx + 1}`;
+    const main = (t.rounds[roundIdx] ?? []).filter((m) => !m.third).length;
+    if (main <= 1) return 'Final';
+    if (main <= 2) return 'Semifinal';
+    if (main <= 4) return 'Quartas de final';
+    if (main <= 8) return 'Oitavas de final';
+    return `Mata-mata · rodada ${roundIdx - t.koStart + 1}`;
+  }
+  if (t.lowerBracket) {
+    const ms = t.rounds[roundIdx] ?? [];
+    if (ms.some((m) => m.bracket === 'reset')) return 'Final decisiva';
+    if (ms.some((m) => m.bracket === 'grand')) return 'Grande final';
+    return `Rodada ${roundIdx + 1}`;
+  }
   const firstRoundMatches = t.rounds[0]?.length ?? 1;
   const remaining = firstRoundMatches / 2 ** roundIdx; // partidas nessa rodada
   if (remaining <= 1) return 'Final';
@@ -372,8 +608,20 @@ export function roundName(t: Tournament, roundIdx: number) {
   return `Rodada ${roundIdx + 1}`;
 }
 
+/** Nome de uma partida para títulos: "Chave inferior · Rodada 3", "Grande final"… */
+export function matchName(t: Tournament, m: Match) {
+  if (m.group !== undefined) return `Grupo ${groupLetter(m.group)} · rodada ${m.round}`;
+  if (!t.lowerBracket) return roundName(t, m.round - 1);
+  if (m.bracket === 'grand') return 'Grande final';
+  if (m.bracket === 'reset') return 'Final decisiva';
+  return `${m.bracket === 'lower' ? 'Chave inferior' : 'Chave superior'} · Rodada ${m.round}`;
+}
+
 export const totalRounds = (t: Tournament) =>
-  t.format === 'roundrobin' ? t.schedule?.length ?? 1 : Math.max(1, Math.ceil(Math.log2(Math.max(2, t.participants.length))));
+  t.format === 'groups'
+    ? groupRoundsCount(t) + Math.max(1, Math.ceil(Math.log2(Math.max(2, (t.groups?.length ?? 1) * (t.qualify ?? 1)))))
+    : t.format === 'roundrobin' ? t.schedule?.length ?? 1 : Math.max(1, Math.ceil(Math.log2(Math.max(2, t.participants.length))));
 
 export const bestOfLabel = (b: BestOf) => (b === 1 ? 'Partida única' : `Melhor de ${b}`);
-export const formatLabel = (f: Format) => (f === 'roundrobin' ? 'Pontos corridos' : 'Mata-mata');
+export const formatLabel = (f: Format, lowerBracket?: boolean) =>
+  f === 'roundrobin' ? 'Pontos corridos' : f === 'groups' ? 'Fase de grupos' : lowerBracket ? 'Eliminação dupla' : 'Mata-mata';

@@ -279,7 +279,7 @@ export function OpeningTrainer({ prefs, onClose }: { prefs: AnalysisPrefs; onClo
         <Header title="TREINO DE ABERTURAS" onBack={onClose} />
         <ScrollView style={ui.scroll} contentContainerStyle={ui.content}>
           <MascotHero
-            pose="livro"
+            pose="ensina"
             tone="yellow"
             title={'Treine as suas\naberturas'}
             text="Eu leio suas partidas, monto seu repertório e treino lance a lance. O que você erra volta mais vezes."
