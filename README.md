@@ -12,6 +12,8 @@ torneios de quem está no celular.
 
 - **Análise de partidas** com Stockfish 19, rodando no próprio aparelho ou navegador (sem servidor).
   - Importação por PGN ou direto do **Chess.com** e do **Lichess** pelo nome de usuário.
+  - **Escanear tabuleiro**: tire uma foto (ou escolha um print) e a posição vai para o app. A leitura usa o
+    Gemini pelo Firebase AI Logic (plano grátis); antes de analisar dá para corrigir as peças à mão.
   - Classificação de cada lance: brilhante, ótimo, melhor, excelente, bom, livro, imprecisão, erro,
     chance perdida e capivarada.
   - Precisão e rating estimado de cada jogador, gráfico de avaliação e momentos-chave.

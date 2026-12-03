@@ -6,6 +6,7 @@ import { MascotHero, PosterRow } from '../components/poster';
 import type { MenuAction } from './MainMenu';
 import type { AnalysisPrefs } from './AnalysisScreen';
 import { OpeningTrainer } from './OpeningTrainer';
+import { BoardScanner } from '../scan/BoardScanner';
 
 interface AnalyzeHubProps {
   onAction: (action: MenuAction) => void;
@@ -14,11 +15,14 @@ interface AnalyzeHubProps {
   current: { title: string; subtitle: string } | null;
   /** Tabuleiro, peças e animações (para o treino de aberturas). */
   prefs: AnalysisPrefs;
+  /** Abre uma posição (escaneada ou montada) na análise. */
+  onPosition: (fen: string, orientation: 'white' | 'black') => void;
 }
 
 /** Aba "Analisar": de onde vem a partida a ser analisada. */
-export function AnalyzeHub({ onAction, onOpenMenu, current, prefs }: AnalyzeHubProps) {
+export function AnalyzeHub({ onAction, onOpenMenu, current, prefs, onPosition }: AnalyzeHubProps) {
   const [trainer, setTrainer] = useState(false);
+  const [scanner, setScanner] = useState(false);
   return (
     <SafeAreaView style={ui.screen} edges={['top']}>
       <Header title="ANALISAR" icon="home" onBack={onOpenMenu} />
@@ -35,12 +39,23 @@ export function AnalyzeHub({ onAction, onOpenMenu, current, prefs }: AnalyzeHubP
         <PosterRow badge="import" tone="green" title="Chess.com" subtitle="Suas partidas pelo usuário" onPress={() => onAction('chesscom')} />
         <PosterRow badge="import" tone="forest" title="Lichess" subtitle="Suas partidas pelo usuário" onPress={() => onAction('lichess')} />
         <PosterRow badge="paste" tone="orange" title="Colar PGN" subtitle="De qualquer site ou arquivo" onPress={() => onAction('pgn')} />
+        <PosterRow badge="camera" tone="yellow" title="Escanear tabuleiro" subtitle="Foto de um tabuleiro real ou print" onPress={() => setScanner(true)} />
         <PosterRow badge="board" tone="blue" title="Tabuleiro livre" subtitle="Monte e explore lances" onPress={() => onAction('free')} />
         <PosterRow badge="layers" tone="yellow" title="Treino de aberturas" subtitle="Seu repertório, montado com suas partidas" onPress={() => setTrainer(true)} />
       </ScrollView>
       <Modal visible={trainer} animationType="slide" onRequestClose={() => setTrainer(false)}>
         <OpeningTrainer prefs={prefs} onClose={() => setTrainer(false)} />
       </Modal>
+      <BoardScanner
+        visible={scanner}
+        pieceSet={prefs.pieceSet}
+        themeIdx={prefs.themeIdx}
+        onClose={() => setScanner(false)}
+        onAnalyze={(fen, orientation) => {
+          setScanner(false);
+          onPosition(fen, orientation);
+        }}
+      />
     </SafeAreaView>
   );
 }

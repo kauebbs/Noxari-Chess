@@ -26,7 +26,15 @@
     },
     "plugins": [
       "expo-asset",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "O Noxari usa a câmera para fotografar um tabuleiro e montar a posição no app.",
+          "photosPermission": "O Noxari abre suas fotos para você escolher a imagem de um tabuleiro.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "backgroundColor": "#FFF5DF",
     "extra": {

@@ -3,6 +3,7 @@ import Svg, { Circle, Line, Path, Polyline, Rect } from 'react-native-svg';
 
 // Desenhos baseados no Lucide (https://lucide.dev, licença ISC), traço 24x24.
 export type IconName =
+  | 'camera'
   | 'settings'
   | 'import'
   | 'first'
@@ -142,6 +143,13 @@ export const Icon: React.FC<IconProps> = ({ name, size = 22, color = '#fff', str
           <>
             <Rect {...common} width="14" height="14" x="8" y="8" rx="2" ry="2" />
             <Path {...common} d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+          </>
+        );
+      case 'camera':
+        return (
+          <>
+            <Path {...common} d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" />
+            <Circle {...common} cx="12" cy="13" r="3.5" />
           </>
         );
       case 'board':

@@ -79,6 +79,11 @@ interface ReviewState {
   total: number;
 }
 
+/** Pedido vindo de outra tela: uma ação do menu ou uma posição para analisar (FEN). */
+export type AnalysisIntent =
+  | { action: MenuAction; nonce: number }
+  | { action: 'position'; fen: string; orientation: 'white' | 'black'; nonce: number };
+
 export interface AnalysisPrefs {
   showArrows: boolean;
   themeIdx: number;
@@ -91,7 +96,7 @@ export interface AnalysisPrefs {
 
 interface AnalysisScreenProps {
   visible: boolean;
-  intent: { action: MenuAction; nonce: number } | null;
+  intent: AnalysisIntent | null;
   /** PGN para abrir direto na análise (ex.: partida online que terminou). */
   loadRequest?: { pgn: string; orientation: 'white' | 'black'; nonce: number; silent?: boolean } | null;
   prefs: AnalysisPrefs;
@@ -486,9 +491,9 @@ export function AnalysisScreen({
     runReview('medium', positionsOf(parsed.startFen, plies), {});
   };
 
-  const newBoard = () => {
+  const newBoard = (fen: string = START_FEN) => {
     engineRef.current?.cancelReview();
-    setStartFen(START_FEN);
+    setStartFen(fen);
     setMainline([]);
     setVariation(null);
     setHeaders(null);
@@ -508,6 +513,9 @@ export function AnalysisScreen({
       setImportOpen(true);
     } else if (intent.action === 'free') {
       newBoard();
+    } else if (intent.action === 'position') {
+      newBoard(intent.fen);
+      setFlipped(intent.orientation === 'black');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intent?.nonce]);
@@ -1035,7 +1043,7 @@ export function AnalysisScreen({
     <>
     {/* Barra de ícones (sempre no rodapé) */}
     <View style={styles.toolbar}>
-      <IconButton name="reset" label="Novo tabuleiro" onPress={newBoard} />
+      <IconButton name="reset" label="Novo tabuleiro" onPress={() => newBoard()} />
       <IconButton name="flip" label="Girar tabuleiro" onPress={() => setFlipped((f) => !f)} />
       <IconButton name="first" label="Início" onPress={() => goTo(0)} disabled={index === 0} />
       <IconButton name="prev" label="Voltar" onPress={() => goTo(index - 1)} disabled={index === 0} big />

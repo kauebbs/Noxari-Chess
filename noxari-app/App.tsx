@@ -20,7 +20,7 @@ import { Nunito_700Bold } from '@expo-google-fonts/nunito/700Bold';
 import { Nunito_800ExtraBold } from '@expo-google-fonts/nunito/800ExtraBold';
 import { Nunito_900Black } from '@expo-google-fonts/nunito/900Black';
 import { MainMenu, MenuAction } from './src/screens/MainMenu';
-import type { AnalysisSummary } from './src/screens/AnalysisScreen';
+import type { AnalysisIntent, AnalysisSummary } from './src/screens/AnalysisScreen';
 import { AnalyzeHub } from './src/screens/AnalyzeHub';
 import { AnalysisScreen } from './src/screens/AnalysisScreen';
 import { OnlineScreen } from './src/screens/OnlineScreen';
@@ -52,7 +52,7 @@ export default function App() {
   const [fontsLoaded, fontError] = useFonts({ Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold, Nunito_900Black });
   const [screen, setScreen] = useState<Screen>('menu');
   const desktop = useDesktop();
-  const [intent, setIntent] = useState<{ action: MenuAction; nonce: number } | null>(null);
+  const [intent, setIntent] = useState<AnalysisIntent | null>(null);
   const [summary, setSummary] = useState<AnalysisSummary | null>(null);
   const [loadRequest, setLoadRequest] = useState<{
     pgn: string;
@@ -217,6 +217,13 @@ export default function App() {
     setIntent({ action, nonce: Date.now() });
     setScreen('analysis');
   }, [openOnline, openPlay]);
+
+  /** Posição escaneada ou montada à mão: abre na análise. */
+  const analyzePosition = useCallback((fen: string, orientation: 'white' | 'black') => {
+    setAnalysisReturn(null);
+    setIntent({ action: 'position', fen, orientation, nonce: Date.now() });
+    setScreen('analysis');
+  }, []);
 
   const onSummaryChange = useCallback((s: AnalysisSummary | null) => setSummary(s), []);
 
@@ -411,7 +418,7 @@ export default function App() {
         )}
         {screen === 'analyze' && (
           <View style={StyleSheet.absoluteFill}>
-            <AnalyzeHub onAction={onMenuAction} onOpenMenu={goMenu} current={summary} prefs={prefs} />
+            <AnalyzeHub onAction={onMenuAction} onOpenMenu={goMenu} current={summary} prefs={prefs} onPosition={analyzePosition} />
           </View>
         )}
       </Animated.View>

@@ -43,6 +43,12 @@ function init() {
   });
 }
 
+/** App do Firebase (o mesmo do online), para outros recursos como o reconhecimento de tabuleiro. */
+export function firebaseApp(): FirebaseApp {
+  init();
+  return app!;
+}
+
 export function database(): Database {
   init();
   return db!;
