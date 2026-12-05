@@ -23,6 +23,8 @@ import { LIVE_DEPTH, REVIEW_PRESETS, ReviewMode } from '../engine/presets';
 import {
   estimateRating,
   EvalData,
+  accuracyWinPercent,
+  capsGameAccuracy,
   capsWinPercent,
   gameAccuracy,
   gamePhases,
@@ -216,15 +218,20 @@ export function AnalysisScreen({
   const sideOf = (i: number): 'w' | 'b' => ((i + (blackStarts ? 1 : 0)) % 2 === 0 ? 'w' : 'b');
 
   // Precisão da partida (sempre a partida original, sem a variante)
-  const mainWhiteWin = useMemo(
+  // Precisão mostrada = a do Stockfish (fórmula aberta do Lichess). A escala calibrada com o Chess.com
+  // fica só por baixo, para o rating estimado e os ícones das fases.
+  const mainEvals = useMemo(
     () =>
       mainPositions.map((_, i) => {
         const ev = mainEvalAt(i);
-        return ev && ev.depth >= MIN_CLASSIFY_DEPTH ? capsWinPercent(ev.cp, ev.mate) : null;
+        return ev && ev.depth >= MIN_CLASSIFY_DEPTH ? ev : null;
       }),
     [mainPositions, mainEvalAt]
   );
+  const mainWhiteWin = useMemo(() => mainEvals.map((ev) => (ev ? accuracyWinPercent(ev.cp, ev.mate) : null)), [mainEvals]);
+  const capsWhiteWin = useMemo(() => mainEvals.map((ev) => (ev ? capsWinPercent(ev.cp, ev.mate) : null)), [mainEvals]);
   const accuracy = useMemo(() => gameAccuracy(mainWhiteWin, blackStarts ? 'b' : 'w'), [mainWhiteWin, blackStarts]);
+  const capsAccuracy = useMemo(() => capsGameAccuracy(capsWhiteWin, blackStarts ? 'b' : 'w'), [capsWhiteWin, blackStarts]);
 
   const report: GameReport = useMemo(() => {
     const emptyCounts = () => Object.fromEntries(REPORT_ORDER.map((k) => [k, 0])) as Record<MoveKind, number>;
@@ -236,7 +243,7 @@ export function AnalysisScreen({
     const phaseRow = (phase: 'opening' | 'middlegame' | 'endgame', label: string) => {
       const idx = phases.map((p, i) => (p === phase ? i : -1)).filter((i) => i >= 0);
       if (idx.length === 0) return { label, kinds: { w: null, b: null } };
-      const acc = gameAccuracy(mainWhiteWin.slice(idx[0], idx[idx.length - 1] + 2), sideOf(idx[0]));
+      const acc = capsGameAccuracy(capsWhiteWin.slice(idx[0], idx[idx.length - 1] + 2), sideOf(idx[0]));
       return { label, kinds: { w: phaseKind(acc.w), b: phaseKind(acc.b) } };
     };
     let openingName: string | null = null;
@@ -250,13 +257,13 @@ export function AnalysisScreen({
       },
       accuracy,
       counts,
-      rating: { w: estimateRating(accuracy.w), b: estimateRating(accuracy.b) },
+      rating: { w: estimateRating(capsAccuracy.w), b: estimateRating(capsAccuracy.b) },
       phases: [phaseRow('opening', 'Abertura'), phaseRow('middlegame', 'Meio-jogo'), phaseRow('endgame', 'Final')],
       openingName,
       pending: mainClassifications.filter((c) => !c).length,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mainClassifications, mainPositions, headers, accuracy, mainWhiteWin]);
+  }, [mainClassifications, mainPositions, headers, accuracy, capsAccuracy, capsWhiteWin]);
 
   // Fatos para os professores (só a partida original): os lances mais marcantes, com o melhor lance do motor
   const coachInput: CoachInput = useMemo(() => {

@@ -142,10 +142,48 @@ export function capsMoveAccuracy(winBefore: number, winAfter: number): number {
 }
 
 /**
- * Precisão da partida por cor (calibrada com o Chess.com).
- * `whiteWin[i]` = % de vitória das Brancas na posição i, de `capsWinPercent` (null se não avaliada).
+ * Precisão da partida por cor, a do Stockfish/Lichess (AccuracyPercent.gameAccuracy, código aberto):
+ * média entre a média ponderada pela "volatilidade" da posição e a média harmônica dos lances.
+ * `whiteWin[i]` = % de vitória das Brancas na posição i, de `accuracyWinPercent` (null se não avaliada).
  */
 export function gameAccuracy(whiteWin: (number | null)[], startColor: 'w' | 'b'): Record<'w' | 'b', number | null> {
+  const n = whiteWin.length;
+  const size = Math.min(8, Math.max(2, Math.floor((n - 1) / 10)));
+  const windows: (number | null)[][] = [];
+  for (let k = 0; k < Math.min(size, n) - 2; k++) windows.push(whiteWin.slice(0, size));
+  for (let i = 0; i + size <= n; i++) windows.push(whiteWin.slice(i, i + size));
+  const weights = windows.map((w) => {
+    if (w.some((x) => x === null)) return null;
+    const xs = w as number[];
+    const mean = xs.reduce((a, x) => a + x, 0) / xs.length;
+    const sd = Math.sqrt(xs.reduce((a, x) => a + (x - mean) ** 2, 0) / xs.length);
+    return Math.min(12, Math.max(0.5, sd));
+  });
+  const per: Record<'w' | 'b', { acc: number; w: number }[]> = { w: [], b: [] };
+  for (let i = 0; i < n - 1; i++) {
+    const prev = whiteWin[i];
+    const next = whiteWin[i + 1];
+    const weight = weights[i];
+    if (prev === null || next === null || weight === null || weight === undefined) continue;
+    const color: 'w' | 'b' = (i % 2 === 0) === (startColor === 'w') ? 'w' : 'b';
+    const acc = color === 'w' ? calculateAccuracy(prev, next) : calculateAccuracy(100 - prev, 100 - next);
+    per[color].push({ acc, w: weight });
+  }
+  const combine = (list: { acc: number; w: number }[]) => {
+    if (list.length === 0) return null;
+    const weighted = list.reduce((a, x) => a + x.acc * x.w, 0) / list.reduce((a, x) => a + x.w, 0);
+    const harmonic = list.length / list.reduce((a, x) => a + 1 / x.acc, 0);
+    return Math.round(((weighted + harmonic) / 2) * 10) / 10;
+  };
+  return { w: combine(per.w), b: combine(per.b) };
+}
+
+/**
+ * Precisão no modelo calibrado com o Chess.com (CAPS2). Não é mostrada como "precisão":
+ * só alimenta o rating estimado e os ícones das fases, que foram ajustados nessa escala.
+ * `whiteWin[i]` vem de `capsWinPercent`.
+ */
+export function capsGameAccuracy(whiteWin: (number | null)[], startColor: 'w' | 'b'): Record<'w' | 'b', number | null> {
   const per: Record<'w' | 'b', number[]> = { w: [], b: [] };
   for (let i = 0; i < whiteWin.length - 1; i++) {
     const prev = whiteWin[i];

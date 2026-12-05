@@ -5,7 +5,7 @@ import { Header, ui } from '../components/play/ui';
 import { MascotHero, PosterRow } from '../components/poster';
 import type { MenuAction } from './MainMenu';
 import type { AnalysisPrefs } from './AnalysisScreen';
-import { OpeningTrainer } from './OpeningTrainer';
+import { TrainingHub } from './TrainingHub';
 import { BoardScanner } from '../scan/BoardScanner';
 
 interface AnalyzeHubProps {
@@ -13,7 +13,7 @@ interface AnalyzeHubProps {
   onOpenMenu: () => void;
   /** Análise em andamento, se houver. */
   current: { title: string; subtitle: string } | null;
-  /** Tabuleiro, peças e animações (para o treino de aberturas). */
+  /** Tabuleiro, peças e animações (para os treinos). */
   prefs: AnalysisPrefs;
   /** Abre uma posição (escaneada ou montada) na análise. */
   onPosition: (fen: string, orientation: 'white' | 'black') => void;
@@ -41,10 +41,10 @@ export function AnalyzeHub({ onAction, onOpenMenu, current, prefs, onPosition }:
         <PosterRow badge="paste" tone="orange" title="Colar PGN" subtitle="De qualquer site ou arquivo" onPress={() => onAction('pgn')} />
         <PosterRow badge="camera" tone="yellow" title="Escanear tabuleiro" subtitle="Foto de um tabuleiro real ou print" soon onPress={() => setScanner(true)} />
         <PosterRow badge="board" tone="blue" title="Tabuleiro livre" subtitle="Monte e explore lances" onPress={() => onAction('free')} />
-        <PosterRow badge="layers" tone="yellow" title="Treino de aberturas" subtitle="Seu repertório, montado com suas partidas" onPress={() => setTrainer(true)} />
+        <PosterRow badge="zap" tone="orange" title="Treinar" subtitle="Táticas, repertórios de abertura e suas partidas" onPress={() => setTrainer(true)} />
       </ScrollView>
       <Modal visible={trainer} animationType="slide" onRequestClose={() => setTrainer(false)}>
-        <OpeningTrainer prefs={prefs} onClose={() => setTrainer(false)} />
+        <TrainingHub prefs={prefs} onClose={() => setTrainer(false)} />
       </Modal>
       <BoardScanner
         visible={scanner}

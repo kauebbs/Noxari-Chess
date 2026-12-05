@@ -196,7 +196,7 @@ export function OpeningTrainer({ prefs, onClose }: { prefs: AnalysisPrefs; onClo
     return (
       <SafeAreaView style={ui.screen} edges={['top', 'bottom']}>
         {bridge}
-        <Header title="TREINO DE ABERTURAS" onBack={() => setPhase('home')} />
+        <Header title="SUAS ABERTURAS" onBack={() => setPhase('home')} />
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
           <View style={styles.drillTop}>
             <Text style={styles.opening} numberOfLines={1}>
@@ -276,12 +276,12 @@ export function OpeningTrainer({ prefs, onClose }: { prefs: AnalysisPrefs; onClo
     return (
       <SafeAreaView style={ui.screen} edges={['top', 'bottom']}>
         {bridge}
-        <Header title="TREINO DE ABERTURAS" onBack={onClose} />
+        <Header title="SUAS ABERTURAS" onBack={onClose} />
         <ScrollView style={ui.scroll} contentContainerStyle={ui.content}>
           <MascotHero
             pose="ensina"
             tone="yellow"
-            title={'Treine as suas\naberturas'}
+            title={'Suas\naberturas'}
             text="Eu leio suas partidas, monto seu repertório e treino lance a lance. O que você erra volta mais vezes."
             mascotHeight={96}
           />
@@ -327,7 +327,7 @@ export function OpeningTrainer({ prefs, onClose }: { prefs: AnalysisPrefs; onClo
   return (
     <SafeAreaView style={ui.screen} edges={['top', 'bottom']}>
       {bridge}
-      <Header title="TREINO DE ABERTURAS" onBack={onClose} />
+      <Header title="SUAS ABERTURAS" onBack={onClose} />
       <ScrollView style={ui.scroll} contentContainerStyle={ui.content}>
         {data && stats && (
           <>
